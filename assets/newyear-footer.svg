@@ -79,6 +79,7 @@
     <g transform="translate(170,0)" opacity="0.70"><g class="fall" style="animation-duration:9.9s;animation-delay:-5.2s"><g class="sway" style="animation-duration:3.4s;animation-delay:-1.5s"><circle r="1.8" fill="#A9D6F5"/></g></g></g>
     <g transform="translate(1160,0)" opacity="0.82"><g class="fall" style="animation-duration:9.7s;animation-delay:-6.1s"><g class="sway" style="animation-duration:3.6s;animation-delay:-2.0s"><circle r="2.0" fill="#A9D6F5"/></g></g></g>
     <text class="t" x="600" y="66" text-anchor="middle">Thanks for stopping by</text>
+    <text x="600" y="92" text-anchor="middle" style="font: 500 12px 'Segoe UI', Ubuntu, 'Helvetica Neue', Arial, sans-serif; fill: #7FA3C6; letter-spacing: 3px">SEE YOU IN 2027</text>
     <path d="M150,170 C210,150 260,146 330,148 C420,140 480,128 600,130 C720,128 790,142 880,146 C960,146 1000,152 1050,170 Z" fill="url(#drift)"/>
     <path d="M240,170 C320,156 420,150 520,154 C620,150 700,156 800,158 C880,160 920,164 960,170 Z" fill="#FFFFFF" fill-opacity=".7"/>
     <circle class="tw" cx="508" cy="161" r="1.4" fill="#5FAFE6" style="animation-duration:2.3s;animation-delay:-0.4s"/>

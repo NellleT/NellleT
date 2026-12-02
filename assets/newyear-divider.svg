@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="48" viewBox="0 0 1200 48" role="img" aria-label="snowflakes divider">
+  <defs>
+    <linearGradient id="line" x1="0" x2="1">
+      <stop offset="0" stop-color="#7CC4F2" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#7CC4F2"/>
+      <stop offset="1" stop-color="#7CC4F2" stop-opacity="0"/>
+    </linearGradient>
+    <symbol id="flake" overflow="visible">
+      <g fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path transform="rotate(0)" d="M0,0 L0,-20 M0,-13 L-6,-18.5 M0,-13 L6,-18.5 M0,-6.5 L-4.5,-10.5 M0,-6.5 L4.5,-10.5"/>
+        <path transform="rotate(60)" d="M0,0 L0,-20 M0,-13 L-6,-18.5 M0,-13 L6,-18.5 M0,-6.5 L-4.5,-10.5 M0,-6.5 L4.5,-10.5"/>
+        <path transform="rotate(120)" d="M0,0 L0,-20 M0,-13 L-6,-18.5 M0,-13 L6,-18.5 M0,-6.5 L-4.5,-10.5 M0,-6.5 L4.5,-10.5"/>
+        <path transform="rotate(180)" d="M0,0 L0,-20 M0,-13 L-6,-18.5 M0,-13 L6,-18.5 M0,-6.5 L-4.5,-10.5 M0,-6.5 L4.5,-10.5"/>
+        <path transform="rotate(240)" d="M0,0 L0,-20 M0,-13 L-6,-18.5 M0,-13 L6,-18.5 M0,-6.5 L-4.5,-10.5 M0,-6.5 L4.5,-10.5"/>
+        <path transform="rotate(300)" d="M0,0 L0,-20 M0,-13 L-6,-18.5 M0,-13 L6,-18.5 M0,-6.5 L-4.5,-10.5 M0,-6.5 L4.5,-10.5"/>
+      </g>
+      <circle r="3"/>
+    </symbol>
+    <radialGradient id="ball" cx=".35" cy=".3" r=".75">
+      <stop offset="0" stop-color="#fff" stop-opacity=".7"/>
+      <stop offset=".25" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".3"/>
+    </radialGradient>
+    <style>
+    .l { animation: turn 10s linear infinite; }
+    .l2 { animation-direction: reverse; animation-duration: 8s; } .l3 { animation-direction: reverse; animation-duration: 12s; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+    .sw { animation: sw 3.2s ease-in-out infinite alternate; } .sw2 { animation-delay: -1.6s; }
+    @keyframes sw { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+    </style>
+  </defs>
+  <rect x="80" y="23" width="440" height="2" rx="1" fill="url(#line)"/>
+  <rect x="680" y="23" width="440" height="2" rx="1" fill="url(#line)"/>
+  <g transform="translate(600,24)"><g class="l"><use href="#flake" fill="#5FAFE6" stroke="#5FAFE6" transform="scale(.85)"/></g></g>
+  <g transform="translate(556,10)"><g class="sw "><line x1="0" y1="0" x2="0" y2="9" stroke="#9FB6D3" stroke-width="1"/><rect x="-2" y="8" width="4" height="3" rx=".6" fill="#D9B44A"/><circle cy="17" r="6.5" fill="#D9473B"/><circle cy="17" r="6.5" fill="url(#ball)"/></g></g>
+  <g transform="translate(644,10)"><g class="sw sw2"><line x1="0" y1="0" x2="0" y2="9" stroke="#9FB6D3" stroke-width="1"/><rect x="-2" y="8" width="4" height="3" rx=".6" fill="#D9B44A"/><circle cy="17" r="6.5" fill="#E0B341"/><circle cy="17" r="6.5" fill="url(#ball)"/></g></g>
+</svg>
