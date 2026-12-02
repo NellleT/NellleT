@@ -1,5 +1,6 @@
+<!-- New Year decorations: after the holidays switch newyear-*.svg back to winter-*.svg and delete the newyear files -->
 <div align="center">
-  <img src="assets/winter-header.svg" alt="Hi, I'm Vlad, IT Application Developer apprentice at Swisscom in Zurich" width="100%">
+  <img src="assets/newyear-header.svg" alt="Hi, I'm Vlad, IT Application Developer apprentice at Swisscom in Zurich" width="100%">
 </div>
 
 ## About me
@@ -8,7 +9,7 @@ I'm Vlad, I'm 18 and I live in Canton Zurich. Right now I'm in the first year of
 
 I mostly build things for the web with HTML, CSS and JavaScript, and I also write Python. To keep practicing, I solve Codewars katas in JavaScript.
 
-<img src="assets/winter-divider.svg" alt="" width="100%">
+<img src="assets/newyear-divider.svg" alt="" width="100%">
 
 ## Tech stack
 
@@ -20,7 +21,7 @@ I mostly build things for the web with HTML, CSS and JavaScript, and I also writ
   <img src="https://img.shields.io/badge/Git-1D3F66?style=for-the-badge&logo=git&logoColor=EAF4FF" alt="Git">
 </p>
 
-<img src="assets/winter-divider.svg" alt="" width="100%">
+<img src="assets/newyear-divider.svg" alt="" width="100%">
 
 ## Projects
 
@@ -49,5 +50,5 @@ I mostly build things for the web with HTML, CSS and JavaScript, and I also writ
 </table>
 
 <div align="center">
-  <img src="assets/winter-footer.svg" alt="Thanks for stopping by" width="100%">
+  <img src="assets/newyear-footer.svg" alt="Thanks for stopping by" width="100%">
 </div>
