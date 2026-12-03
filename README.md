@@ -7,7 +7,7 @@
 
 I'm Vlad, I'm 18 and I live in Canton Zurich. Right now I'm in the first year of my apprenticeship as an IT Application Developer at Swisscom.
 
-I mostly build things for the web with HTML, CSS and JavaScript, and I also write Python. To keep practicing, I solve Codewars katas in JavaScript.
+I mostly build things for the web with HTML, CSS and JavaScript, and I also write Python. I've built an app in Vue.js that works with an external API.
 
 <img src="assets/newyear-divider.svg" alt="" width="100%">
 
@@ -17,7 +17,9 @@ I mostly build things for the web with HTML, CSS and JavaScript, and I also writ
   <img src="https://img.shields.io/badge/HTML5-1E5A8A?style=for-the-badge&logo=html5&logoColor=EAF4FF" alt="HTML5">
   <img src="https://img.shields.io/badge/CSS-2A6FB0?style=for-the-badge&logo=css&logoColor=EAF4FF" alt="CSS">
   <img src="https://img.shields.io/badge/JavaScript-3B82C4?style=for-the-badge&logo=javascript&logoColor=EAF4FF" alt="JavaScript">
+  <img src="https://img.shields.io/badge/Vue.js-3577B5?style=for-the-badge&logo=vuedotjs&logoColor=EAF4FF" alt="Vue.js">
   <img src="https://img.shields.io/badge/Python-4A90C8?style=for-the-badge&logo=python&logoColor=EAF4FF" alt="Python">
+  <img src="https://img.shields.io/badge/REST_API-27507F?style=for-the-badge&logo=json&logoColor=EAF4FF" alt="REST API">
   <img src="https://img.shields.io/badge/Git-1D3F66?style=for-the-badge&logo=git&logoColor=EAF4FF" alt="Git">
 </p>
 
