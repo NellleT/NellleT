@@ -109,9 +109,10 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
   /* ---------- моменты ---------- */
   /** Всё, от чего зависит картинка ролика. Не изменилось - годится ролик, собранный сервером. */
   const spec = (m) => {
-    const { layout, cam, focus, hook, subs, beep, words, banner: spot } = m.edit
+    const { titles, title, tags, author, offered, banner, ...look } = m.edit
+    const { moved, ...spot } = banner ?? {}
     const offer = offerOf(m)
-    return JSON.stringify([m.start, m.end, layout, cam, focus, hook, subs, beep, words, spot, m.campaign_id, offer?.label, offer && pictures[offer.id]?.url])
+    return JSON.stringify([m.start, m.end, look, spot, m.campaign_id, offer?.label, offer && pictures[offer.id]?.url])
   }
   const original = new Map()
   const render = (m, key) => (original.get(m.id) === spec(m) && raw.clips[`${m.id}-${key}`]) || null
@@ -135,11 +136,16 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     if (!offer?.banner_path) return (edit.banner = null)
     const spot = edit.banner ?? {}
     if (!spot.moved) Object.assign(spot, raw.spots[m.piece_of ?? m.id][edit.layout])
-    const wide = pictures[offer.id]?.aspect
-    if (wide) spot.h = (spot.w * W) / wide / H
+    if (!spot.moved && pictures[offer.id]) Object.assign(spot, fit(spot, pictures[offer.id].aspect))
     spot.modes ??= { youtube: offer.rules.banner?.whole_clip ? 'overlay' : 'card', tiktok: 'overlay' }
     spot.from ??= Math.min(offer.rules.banner?.from || 3, 3)
     edit.banner = spot
+  }
+  /** Свой баннер других пропорций встаёт туда же, по центру прежнего места. */
+  function fit(spot, aspect) {
+    const h = Math.min((0.8 * W) / aspect, 0.16 * H)
+    const w = h * aspect
+    return { x: (W - w) / 2 / W, y: spot.y + (spot.h - h / H) / 2, w: w / W, h: h / H }
   }
   function borders(m, start, end) {
     if (end - start < 3) refuse('Кусок короче трёх секунд')
@@ -295,7 +301,7 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     const file = form.get('image')
     const size = await createImageBitmap(file).catch(() => refuse('Это не картинка или файл повреждён'))
     if (size.width < 300 || size.height < 40) refuse(`Баннер слишком мелкий: ${size.width}×${size.height}, нужно хотя бы 300×40`)
-    pictures[row.id] = { url: URL.createObjectURL(file), aspect: size.width / size.height }
+    pictures[row.id] = { url: URL.createObjectURL(file), aspect: size.width / (size.height + (34 * size.width) / (0.8 * W)) } // 34 - полоса «Реклама»
     row.banner_path = 'витрина'
     db.moments.filter((m) => m.campaign_id === row.id).forEach(place)
     return row

@@ -95,6 +95,10 @@ def test_moment_becomes_a_real_vertical_clip(ready):
     assert service.build(moment["id"], "tiktok")["path"] != row["path"]
     assert Path(service.db.one("SELECT path FROM renders WHERE variant='tiktok'")["path"]).stat().st_size == began
 
+    # Баннер вернули туда, где он и стоял: картинка та же, пересобирать нечего.
+    same = client.patch(f"/api/moments/{moment['id']}", json={"edit": {"banner": {**spot, "moved": False}}}).json()
+    assert same["versions"]["youtube"]["render"] == render_id
+
     # Любая правка делает старый файл непригодным для выпуска.
     fixed = client.patch(f"/api/moments/{moment['id']}", json={"edit": {"hook": "Другой крючок"}}).json()
     assert fixed["versions"]["youtube"]["render"] is None

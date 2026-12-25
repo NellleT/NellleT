@@ -561,6 +561,7 @@ class Service:
         used = {k: edit.get(k) for k in ("layout", "cam", "focus", "hook", "subs", "beep")}
         spot = dict(edit.get("banner") or {})
         mode = (spot.pop("modes", None) or {}).get(platform, "overlay")
+        spot.pop("moved", None)  # кто поставил баннер, на картинку не влияет
         words = (
             edit.get("words") if edit.get("subs") else [w for w in edit.get("words") or [] if speech.is_swear(w["w"])]
         )
