@@ -98,7 +98,7 @@ const tables = computed(() => [['По кампаниям', data.value.campaigns]
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 40px 64px; margin-top: 44px; align-items: start; }
 .chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 34px 0; }
 .gutter { visibility: hidden; white-space: nowrap; }
-.plot { position: relative; display: flex; justify-content: space-around; height: 190px; background: var(--paper);
+.plot { container-type: inline-size; position: relative; display: flex; justify-content: space-around; height: 190px; background: var(--paper);
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(var(--grid-2) 1px, transparent 1px); background-size: 100% 50%, 100% 10%; border-bottom: 2px solid var(--ink); }
 .tick { position: absolute; right: calc(100% + 8px); transform: translateY(50%); color: var(--ink-2); white-space: nowrap; }
 .col { position: relative; flex: 1; min-width: 0; border: 0; padding: 0; background: none; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: default; }
@@ -118,11 +118,9 @@ td.right { white-space: nowrap; }
 .track i { display: block; height: 100%; background: var(--series); border-radius: 0 4px 4px 0; }
 .track em { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
 @media (max-width: 560px) {
-  .col:nth-of-type(even) .day { display: none; }
   .hours li { grid-template-columns: 48px minmax(0, 1fr) 108px; }
 }
-@media (max-width: 380px) {
-  .col:nth-of-type(3n + 1) .day { display: inline; }
-  .col:not(:nth-of-type(3n + 1)) .day { display: none; }
-}
+/* Даты прореживаются по ширине графика: в две колонки он на большом экране уже, чем на планшете. */
+@container (min-width: 251px) and (max-width: 520px) { .col:nth-of-type(even) .day { display: none; } }
+@container (max-width: 250px) { .col:not(:nth-of-type(3n + 1)) .day { display: none; } }
 </style>
