@@ -20,6 +20,8 @@ from .chat import Message
 WINDOW = 5  # секунд: за столько люди успевают отреагировать
 DEFAULT_LAG = 5  # задержка чата, если её не удалось измерить по звуку
 WEIGHTS = {"surge": 0.44, "mood": 0.24, "voice": 0.16, "clips": 0.36, "words": 0.08}
+CROWD = 3  # столько людей в чате за WINDOW секунд хватает, чтобы верить ему полностью
+VOICE_ALONE = 0.8  # потолок оценки, если чата нет и судить можно только по крику
 
 
 @dataclass(frozen=True)
@@ -88,14 +90,19 @@ def detect(
     usual = _usual(people)
     surge = np.clip(np.log2((people + 2) / (usual + 2)) / 3, 0, 1) * np.clip(people / 6, 0, 1)
     mood = np.clip((laugh + 0.7 * hype + 2 * ask) / (1.6 * usual + 5), 0, 1)
+    # Чата может не быть совсем, на части записи или у маленького канала: тогда больше решает звук.
+    trust = np.clip(_around(people, 300) / CROWD, 0, 1)
+    shout = np.clip(voice / 12, 0, 1)
     signals = {
         "surge": _shift(surge, lag),
         "mood": _shift(mood, lag),
-        "voice": np.clip(voice / 12, 0, 1),
+        # Без чата щелчок микрофона не отличить от крика, поэтому громкость должна продержаться.
+        "voice": trust * shout + (1 - trust) * _around(shout, 2),
         "clips": _clip_track(clips, n),
         "words": _shift(np.clip((words - 2) / 6, 0, 1), lag),
     }
-    base = WEIGHTS["surge"] + WEIGHTS["mood"] + (WEIGHTS["voice"] if voice.any() else 0)
+    with_chat = WEIGHTS["surge"] + WEIGHTS["mood"] + (WEIGHTS["voice"] if voice.any() else 0)
+    base = trust * with_chat + (1 - trust) * WEIGHTS["voice"] / VOICE_ALONE
     total = _smooth(sum(WEIGHTS[k] * v for k, v in signals.items()) / base)
     total = np.clip(total, 0, 1)
 
@@ -166,6 +173,14 @@ def _usual(track: np.ndarray, half: int = 150, step: int = 10) -> np.ndarray:
     centers = np.arange(0, n, step)
     medians = [np.median(track[max(c - half, 0) : c + half + 1]) for c in centers]
     return np.interp(np.arange(n), centers, medians)
+
+
+def _around(track: np.ndarray, half: int) -> np.ndarray:
+    """Среднее по соседним секундам, half с каждой стороны."""
+    n = len(track)
+    total = np.concatenate([[0.0], np.cumsum(track)])
+    a, b = np.clip(np.arange(n) - half, 0, n), np.clip(np.arange(n) + half + 1, 0, n)
+    return (total[b] - total[a]) / (b - a)
 
 
 def _voice(loud: np.ndarray | None, step: float, n: int) -> np.ndarray:

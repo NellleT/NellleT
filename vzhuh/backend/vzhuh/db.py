@@ -56,8 +56,8 @@ CREATE TABLE IF NOT EXISTS posts(
 CREATE TABLE IF NOT EXISTS jobs(
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
   status TEXT NOT NULL DEFAULT 'queued', progress REAL NOT NULL DEFAULT 0,
-  note TEXT NOT NULL DEFAULT '', error TEXT, created_at INTEGER NOT NULL,
-  started_at INTEGER, finished_at INTEGER);
+  note TEXT NOT NULL DEFAULT '', error TEXT, wanted_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens(service TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS moments_status ON moments(status, score DESC);

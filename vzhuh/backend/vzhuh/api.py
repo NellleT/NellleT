@@ -306,6 +306,11 @@ def create_app(config: Config) -> FastAPI:
     def edit_moment(moment_id: int, patch: MomentPatch) -> dict:
         return service.edit_moment(moment_id, patch.model_dump(exclude_unset=True))
 
+    @app.post("/api/moments/{moment_id}/want")
+    def want(moment_id: int) -> dict:
+        jobs.want(moment_id)
+        return {"ok": True}
+
     @app.post("/api/moments/{moment_id}/words")
     def rewrite(moment_id: int) -> dict:
         return service.rewrite(moment_id)

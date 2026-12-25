@@ -681,6 +681,9 @@ class Service:
         )
         if twin:
             out.append(campaigns.Check("stop", "duplicate", "Почти такой же кусок уже выпущен на этой площадке"))
+        if {r["kind"] for r in moment["reasons"]} == {"voice"}:
+            # Громким бывает и крик, и реклама с музыкой. Без реакции людей автопилот такое не выпускает.
+            out.append(campaigns.Check("warn", "loud_only", "Найдено только по громкости, реакции зрителей не видно"))
         return out
 
     def moment(self, moment_id: int) -> dict:

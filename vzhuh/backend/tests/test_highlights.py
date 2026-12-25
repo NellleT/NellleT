@@ -41,6 +41,29 @@ def test_finds_planted_moments_and_nothing_else():
         assert moment.start < peak - 6 and moment.end > peak + 6
 
 
+def test_without_chat_a_long_shout_is_found_and_a_click_is_not():
+    loud = sound([600, 1500])
+    loud[4000:4003] = -8  # щелчок микрофона на 1000-й секунде
+    result = detect([], 2400, loud=loud)
+    assert [round(m.peak, -1) for m in result.moments] == [600, 1500]
+    assert all(40 <= m.score <= 80 for m in result.moments)  # без чата уверенность ниже
+    assert result.moments[0].reasons[0]["kind"] == "voice"
+    assert not detect([], 2400, loud=sound([])).moments
+
+
+def test_chat_may_cover_only_a_part_of_the_recording():
+    late = [m for m in stream([1900]) if m.t > 1300]
+    found = detect(late, 2400, loud=sound([500, 1900])).moments
+    assert [round(m.peak, -2) for m in found] == [500, 1900]
+
+
+def test_tiny_channel_still_gets_moments():
+    rnd = random.Random(4)
+    quiet = [Message(rnd.uniform(0, 2400), f"u{rnd.randrange(9)}", rnd.choice(CALM)) for _ in range(60)]
+    found = detect(quiet, 2400, loud=sound([800])).moments
+    assert [round(m.peak, -2) for m in found] == [800]
+
+
 def test_measures_chat_delay_from_sound():
     peaks = [300, 700, 1200, 1700, 2100]
     result = detect(stream(peaks, lag=9), 2400, loud=sound(peaks))

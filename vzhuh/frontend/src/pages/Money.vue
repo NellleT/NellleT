@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import Blade from '../components/Blade.vue'
 import { api } from '../api.js'
-import { count, date, number, plural, rub, short } from '../format.js'
+import { count, date, number, rub, short } from '../format.js'
 import { attempt, platformName, store } from '../store.js'
 
 const data = ref(null)

@@ -27,6 +27,8 @@ const platforms = (key, on) => save({ platforms: on ? [...values.value.platforms
 const links = computed(() => [
   { key: 'twitch', name: 'Twitch', on: ready.value.twitch, gives: 'Радар русскоязычных эфиров и клипы зрителей.',
     steps: ['Создай приложение на dev.twitch.tv/console/apps', 'Впиши в файл .env: TWITCH_CLIENT_ID и TWITCH_CLIENT_SECRET'] },
+  { key: 'twitch_chat', name: 'Чат записей Twitch', on: ready.value.twitch_chat, gives: 'Моменты ищутся по чату. Без него в записях Twitch остаются только громкость и клипы зрителей.',
+    steps: ['Скачай TwitchDownloaderCLI со страницы github.com/lay295/TwitchDownloader/releases', 'Положи рядом с ffmpeg или впиши полный путь в .env: TWITCH_DOWNLOADER', 'У каналов, за которыми сайт следит, чат эфира он пишет сам'] },
   { key: 'youtube_data', name: 'YouTube, чтение', on: ready.value.youtube_data, gives: 'Эфиры YouTube на радаре и просмотры твоих роликов.',
     steps: ['В console.cloud.google.com включи YouTube Data API v3 и создай ключ', 'Впиши в .env: YOUTUBE_API_KEY'] },
   { key: 'youtube', name: 'YouTube, публикация', on: ready.value.youtube_upload, signed: ready.value.youtube_signed, account: 'youtube', gives: 'Ролики сами уходят в Shorts с отметкой о рекламе.',

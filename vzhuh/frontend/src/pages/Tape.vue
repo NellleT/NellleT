@@ -7,7 +7,7 @@ import Icon from '../components/Icon.vue'
 import Preview from '../components/Preview.vue'
 import Strip from '../components/Strip.vue'
 import { api } from '../api.js'
-import { clock, count, dayName, hours, number, plural, reason, timeIn } from '../format.js'
+import { clock, count, dayName, hours, reason, timeIn } from '../format.js'
 import { attempt, go, platformName, poll, store, toast } from '../store.js'
 
 const streams = ref(null)
@@ -151,7 +151,11 @@ function keys(event) {
   if (act) { event.preventDefault(); act() }
 }
 
-watch(() => moment.value?.id, () => (title.value = moment.value?.edit.title ?? ''))
+watch(() => moment.value?.id, () => {
+  title.value = moment.value?.edit.title ?? ''
+  // Кусок, на который смотрят, качается раньше остальных.
+  if (moment.value && !moment.value.piece) api.post(`/moments/${moment.value.id}/want`).catch(() => {})
+})
 watch(() => moment.value?.edit.title, (t) => (title.value = t ?? ''))
 watch(() => store.tick, load)
 onMounted(() => { load(); addEventListener('keydown', keys) })
@@ -166,6 +170,7 @@ onBeforeUnmount(() => removeEventListener('keydown', keys))
         <h1 v-else-if="!streams.length">Положи на стол первый эфир</h1>
         <h1 v-else-if="stream.status !== 'ready'">{{ stream.channel }}</h1>
         <h1 v-else-if="left.length">{{ stream.channel }}: {{ count(left.length, 'момент ждёт', 'момента ждут', 'моментов ждут') }} решения</h1>
+        <h1 v-else-if="loaded && !moments.length">{{ stream.channel }}: ничего яркого</h1>
         <h1 v-else>{{ stream.channel }}: всё разобрано</h1>
         <button v-if="streams?.length" class="btn" :aria-expanded="adding" @click="adding = !adding"><Icon :name="adding ? 'stop' : 'plus'" /> {{ adding ? 'Закрыть' : 'Добавить эфир' }}</button>
       </div>
@@ -186,7 +191,7 @@ onBeforeUnmount(() => removeEventListener('keydown', keys))
         <p class="notes small">
           <span v-if="stream.analysis.messages">Линия показывает, как бурлит чат: {{ count(stream.analysis.messages, 'сообщение', 'сообщения', 'сообщений') }}.
             <template v-if="stream.analysis.lag_measured">Он отстаёт от картинки на {{ stream.analysis.lag }} с, это учтено.</template></span>
-          <span v-else>Чата нет, линия показывает громкость.</span>
+          <span v-else>Чата у записи нет, линия показывает громкость.<template v-if="stream.platform === 'twitch'"> Как его подключить, написано в <a href="#settings">настройках</a>.</template></span>
           <span>Проведи по бумаге, чтобы вырезать свой кусок.</span>
         </p>
       </template>
@@ -208,7 +213,7 @@ onBeforeUnmount(() => removeEventListener('keydown', keys))
     <section v-if="moment" class="about" :aria-label="`Момент ${clock(moment.start)}`">
       <div class="score">
         <p class="num big">{{ moment.score ? Math.round(moment.score) : 'Свой' }}</p>
-        <p v-if="moment.score">из 100<br />{{ moment.score >= 85 ? 'чат взорвался' : moment.score >= 60 ? 'крепкий момент' : 'на любителя' }}</p>
+        <p v-if="moment.score">из 100<br />{{ moment.score >= 85 ? 'редкий момент' : moment.score >= 60 ? 'крепкий момент' : 'на любителя' }}</p>
         <p v-else>кусок<br />вырезан вручную</p>
         <p class="when tab">с {{ clock(moment.start) }}<br />{{ Math.round(moment.end - moment.start) }} секунд</p>
       </div>
@@ -247,8 +252,8 @@ onBeforeUnmount(() => removeEventListener('keydown', keys))
       <p v-if="waits(moment)" class="keys small soft">С клавиатуры: ← → листают, Enter ставит в выпуск, E открывает монтажку, Del выкидывает, пробел играет.</p>
     </section>
     <section v-else-if="stream?.status === 'ready' && loaded && !moments.length" class="about">
-      <h2>Ничего яркого не нашлось</h2>
-      <p>Чат был ровным весь эфир. Можно вырезать кусок руками: проведи по бумажной ленте.</p>
+      <h2>Режь сам</h2>
+      <p>{{ stream.analysis.messages ? 'Чат был ровным весь эфир.' : 'Чата у записи нет, а громких мест не нашлось.' }} Проведи по бумажной ленте там, где помнишь хорошее место.</p>
     </section>
   </div>
 </template>

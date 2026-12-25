@@ -113,6 +113,17 @@ def test_edits_are_validated(ready):
     assert client.get("/api/moments/99999").status_code == 404
 
 
+def test_the_piece_you_look_at_comes_first(ready):
+    _, _, jobs = ready
+    for moment in (901, 902, 903):
+        jobs.add("prepare", moment_id=moment)
+    jobs.want(902)
+    jobs.want(903)
+    order = "SELECT payload FROM jobs WHERE status='queued' AND kind='prepare' ORDER BY wanted_at DESC, id"
+    assert [r["payload"]["moment_id"] for r in jobs.db.all(order)][:3] == [903, 902, 901]
+    jobs.db.run("DELETE FROM jobs WHERE status='queued' AND json_extract(payload, '$.moment_id')>900")
+
+
 def test_schedule_publish_and_duplicates(ready):
     client, service, jobs = ready
     moment = best(client)
@@ -160,6 +171,17 @@ def test_autopilot_respects_rights(ready):
     kept = {(m["channel"]["name"], m["status"]) for m in client.get("/api/moments", params={"status": "kept"}).json()}
     assert ("Тихий Дед", "kept") in kept and not any(name == "Полтора Землекопа" for name, _ in kept)
     assert service.autopilot()["kept"] == 0  # второй шаг не набирает сверх лимита
+
+
+def test_loud_only_moments_wait_for_a_person(ready):
+    client, service, _ = ready
+    moment = best(client)
+    service.db.update("moments", moment["id"], reasons=[{"kind": "voice", "text": "Крик", "value": 20}])
+    try:
+        checks = client.get(f"/api/moments/{moment['id']}").json()["versions"]["tiktok"]
+        assert "loud_only" in [c["code"] for c in checks["checks"]] and checks["verdict"] != "ok"
+    finally:
+        service.db.update("moments", moment["id"], reasons=moment["reasons"])
 
 
 def test_campaign_rules_are_checked(ready):

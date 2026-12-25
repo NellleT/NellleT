@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -65,6 +66,7 @@ class Config:
         """Что подключено. Только да/нет, без самих ключей."""
         return {
             "twitch": bool(self.twitch_id and self.twitch_secret),
+            "twitch_chat": bool(shutil.which(self.twitch_downloader)),
             "youtube_data": bool(self.youtube_key),
             "youtube_upload": bool(self.google_id and self.google_secret),
             "tiktok": bool(self.tiktok_key and self.tiktok_secret),

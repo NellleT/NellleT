@@ -94,7 +94,12 @@ input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']), sel
 textarea { resize: vertical; line-height: 1.45; }
 input:hover, select:hover, textarea:hover { border-color: var(--ink-2); }
 input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; accent-color: var(--mat); flex: none; margin: 0; }
-input[type='range'] { width: 100%; accent-color: var(--mat); }
+/* Ползунок: та же ручка-лезвие, что и на линейке монтажки. */
+input[type='range'] { appearance: none; width: 100%; height: 44px; margin: 0; background: none; cursor: pointer; }
+input[type='range']::-webkit-slider-runnable-track { height: 6px; background: var(--line); }
+input[type='range']::-moz-range-track { height: 6px; background: var(--line); }
+input[type='range']::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 18px; height: 32px; margin-top: -13px; border: 1.5px solid var(--ink); border-radius: 2px; background: var(--blade); }
+input[type='range']::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 32px; border: 1.5px solid var(--ink); border-radius: 2px; background: var(--blade); }
 .check { display: flex; gap: 10px; align-items: center; min-height: 36px; cursor: pointer; }
 
 .sheet { background: var(--paper); padding: 24px; }

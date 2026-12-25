@@ -24,8 +24,8 @@ NAMES = {
 }
 #: Тяжёлые задачи грузят процессор, лёгкие ждут сеть. Полосы раздельные, чтобы сборка не задерживала выпуск.
 LANES = {"heavy": ("ingest", "prepare", "build"), "light": ("publish", "scan", "views")}
-#: Порядок внутри тяжёлой полосы: сначала то, что человек ждёт прямо сейчас.
-# Сначала то, что ждёт человек, потом разбор и куски для просмотра, последними сборки автопилота.
+#: Порядок внутри полосы: сборка по кнопке, разбор эфира, куски для просмотра, последними сборки автопилота.
+#: Среди кусков первым идёт тот, на который человек посмотрел последним.
 URGENT = """CASE kind WHEN 'build' THEN iif(json_extract(payload, '$.auto'), 3, 0)
   WHEN 'ingest' THEN 1 ELSE 2 END"""
 RETRIES = 3
@@ -54,12 +54,23 @@ class Jobs:
         self.wake[lane].set()
         return job
 
+    def want(self, moment_id: int) -> None:
+        """Человек открыл момент, а кусок записи ещё в очереди: пропускаем его вперёд."""
+        last = self.db.one("SELECT max(wanted_at) AS at FROM jobs")["at"] or 0
+        self.db.run(
+            "UPDATE jobs SET wanted_at=? WHERE status='queued' AND kind='prepare' "
+            "AND json_extract(payload, '$.moment_id')=?",
+            [last + 1, moment_id],
+        )
+
     def step(self, lane: str) -> bool:
         """Берёт одну задачу и выполняет. False - очередь пуста."""
         kinds = LANES[lane]
         marks = ",".join("?" for _ in kinds)
         job = self.db.one(
-            f"SELECT * FROM jobs WHERE status='queued' AND kind IN ({marks}) ORDER BY {URGENT}, id LIMIT 1", kinds
+            f"SELECT * FROM jobs WHERE status='queued' AND kind IN ({marks}) "
+            f"ORDER BY {URGENT}, wanted_at DESC, id LIMIT 1",
+            kinds,
         )
         if not job:
             return False

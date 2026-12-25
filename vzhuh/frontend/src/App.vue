@@ -61,7 +61,7 @@ onMounted(start)
       </nav>
       <div class="right">
         <p v-if="store.offline" class="bad small" role="status">Сервер не отвечает</p>
-        <p v-else-if="running" class="work small" role="status">
+        <p v-else-if="running" class="work small">
           <span class="what">{{ running.name }}<template v-if="rest > 0">, ещё {{ rest }}</template></span>
           <Blade :value="running.progress" :label="running.note || running.name" :parts="6" />
         </p>
@@ -91,9 +91,11 @@ nav a:hover { color: var(--ink); }
 nav a[aria-current] { color: #14211f; background: var(--blade); font-weight: 600; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
 .n { font: 800 1.15rem/1 var(--display); color: var(--ink); }
 nav a[aria-current] .n { color: #14211f; }
-.right { margin-left: auto; display: flex; align-items: center; gap: 20px; }
-.work { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
-.gear { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 44px; justify-content: center; color: var(--ink-2); text-decoration: none; font-weight: 500; }
+.right { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 20px; }
+.work { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--ink-2); }
+.work > :last-child { flex: none; }
+.what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gear { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 44px; justify-content: center; color: var(--ink-2); text-decoration: none; font-weight: 500; }
 .gear:hover, .gear[aria-current] { color: var(--ink); }
 .gear[aria-current] span { text-decoration: underline; text-decoration-thickness: 3px; text-decoration-color: var(--blade); text-underline-offset: 6px; }
 #content { outline: none; overflow-x: clip; }
@@ -115,7 +117,6 @@ nav a[aria-current] .n { color: #14211f; }
   header { padding: 0 16px; min-height: 58px; gap: 12px; }
   .gear span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .right { gap: 6px; }
-  .what { max-width: 38vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   nav { position: fixed; inset: auto 0 0; z-index: 15; justify-content: space-around; gap: 0; background: var(--paper);
     border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
   nav a { flex: 1; justify-content: center; padding: 0 4px; min-height: 46px; font-size: 0.9375rem; gap: 4px; }
