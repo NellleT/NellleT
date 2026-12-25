@@ -28,7 +28,7 @@ from . import SourceError, StreamInfo
 
 FPS = 20
 SIZE = (640, 360)
-CAM = {"x": 12 / 640, "y": 228 / 360, "w": 160 / 640, "h": 120 / 360}
+CAM = {"x": 14 / 640, "y": 230 / 360, "w": 156 / 640, "h": 116 / 360}
 
 
 @dataclass(frozen=True)
@@ -366,7 +366,7 @@ def draw_piece(show: Show, start: float, end: float, out: Path, ffmpeg: str = "f
             "-i",
             str(wav),
             "-vf",
-            "scale=1280:720:flags=neighbor",
+            f"scale=1280:720:flags=neighbor:{media.TO_709}",
             "-c:v",
             "libx264",
             "-preset",
@@ -375,6 +375,7 @@ def draw_piece(show: Show, start: float, end: float, out: Path, ffmpeg: str = "f
             "20",
             "-pix_fmt",
             "yuv420p",
+            *media.BT709,
             "-c:a",
             "aac",
             "-b:a",

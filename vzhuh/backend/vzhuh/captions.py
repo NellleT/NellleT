@@ -7,6 +7,7 @@ import re
 from dataclasses import asdict, dataclass, field
 
 from . import policy
+from .overlay import drawable
 
 log = logging.getLogger(__name__)
 TAG = re.compile(r"[^0-9a-zа-яё_]", re.IGNORECASE)
@@ -58,7 +59,7 @@ def template(facts: Facts) -> Captions:
         titles.append(f"{kinds['laugh']} человек заржали одновременно")
     titles += [f"{facts.name}{where}: лучшее с эфира", f"Что было на стриме {facts.name}"]
     return Captions(
-        titles=_unique(titles)[:3], hook=_cut(quote or titles[0], MAX_HOOK), tags=tags(facts.name, facts.game)
+        titles=_unique(titles)[:3], hook=_cut(drawable(quote or titles[0]), MAX_HOOK), tags=tags(facts.name, facts.game)
     )
 
 
@@ -149,7 +150,7 @@ def _accept(raw: dict, facts: Facts) -> Captions:
     spare = template(facts)
     return Captions(
         titles=(titles + spare.titles)[:3],
-        hook=_cut(_plain(raw["hook"]), MAX_HOOK) or spare.hook,
+        hook=_cut(drawable(_plain(raw["hook"])), MAX_HOOK) or spare.hook,
         tags=tags(facts.name, facts.game, raw["tags"][:6]),
         author="claude",
     )

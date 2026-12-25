@@ -17,12 +17,19 @@ class MediaError(RuntimeError):
     """ffmpeg не справился; текст показывается человеку."""
 
 
+#: Все готовые ролики в BT.709: иначе жёлтый баннера на телефоне станет другим жёлтым.
+BT709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+TO_709 = "out_color_matrix=bt709:out_range=tv"
+
+
 @dataclass(frozen=True)
 class Probe:
     duration: float
     width: int
     height: int
     has_audio: bool
+    #: Матрица цвета из файла, пусто - не указана.
+    matrix: str = ""
 
 
 def probe(path: Path, ffprobe: str = "ffprobe") -> Probe:
@@ -31,7 +38,7 @@ def probe(path: Path, ffprobe: str = "ffprobe") -> Probe:
         "-v",
         "error",
         "-show_entries",
-        "format=duration:stream=codec_type,width,height",
+        "format=duration:stream=codec_type,width,height,color_space:stream_side_data=rotation",
         "-of",
         "json",
         str(path),
@@ -41,11 +48,17 @@ def probe(path: Path, ffprobe: str = "ffprobe") -> Probe:
         raise MediaError(f"Файл не читается: {done.stderr.strip()[-300:] or path.name}")
     info = json.loads(done.stdout)
     video = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), {})
+    size = int(video.get("width") or 0), int(video.get("height") or 0)
+    # Видео с телефона лежит в файле боком, а ffmpeg отдаёт его уже повёрнутым.
+    if any(int(d.get("rotation") or 0) % 180 for d in video.get("side_data_list", [])):
+        size = size[::-1]
+    matrix = video.get("color_space") or ""
     return Probe(
         duration=float(info.get("format", {}).get("duration") or 0),
-        width=int(video.get("width") or 0),
-        height=int(video.get("height") or 0),
+        width=size[0],
+        height=size[1],
         has_audio=any(s.get("codec_type") == "audio" for s in info.get("streams", [])),
+        matrix="" if matrix in ("unknown", "reserved") else matrix,
     )
 
 

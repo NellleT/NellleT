@@ -27,7 +27,7 @@ from .jobs import NAMES, Jobs
 from .media import MediaError
 from .overlay import OverlayError
 from .publish import ROUTE_NAMES, ROUTES, PublishError
-from .service import NotFound, Service, ServiceError
+from .service import WAITING, NotFound, Service, ServiceError
 from .sources import SourceError
 
 VIDEO = {".mp4", ".mkv", ".mov", ".webm", ".ts", ".flv", ".m4v"}
@@ -172,7 +172,7 @@ def create_app(config: Config) -> FastAPI:
             "version": __version__,
             "fresh": count(
                 "SELECT count(*) AS n FROM moments m JOIN streams s ON s.id=m.stream_id "
-                "WHERE m.status='new' AND s.status!='past'"
+                f"WHERE s.status!='past' AND {WAITING}"
             ),
             "drafts": count("SELECT count(*) AS n FROM posts WHERE status='draft'"),
             "failed": count("SELECT count(*) AS n FROM posts WHERE status='failed'"),
@@ -187,7 +187,8 @@ def create_app(config: Config) -> FastAPI:
             "broken": [
                 {**j, "name": NAMES[j["kind"]]}
                 for j in db.all(
-                    "SELECT id, kind, payload, error, finished_at FROM jobs WHERE status='failed' ORDER BY id DESC LIMIT 5"
+                    "SELECT id, kind, payload, error, finished_at FROM jobs "
+                    "WHERE status='failed' ORDER BY id DESC LIMIT 5"
                 )
             ],
         }
@@ -409,9 +410,9 @@ def create_app(config: Config) -> FastAPI:
         if name not in ("youtube", "tiktok"):
             raise NotFound("Такой площадки нет")
         if error or not code:
-            return RedirectResponse("/#/settings?login=denied")
+            return RedirectResponse("/#settings-denied")
         service.accounts.finish(name, code, state)
-        return RedirectResponse("/#/settings?login=ok")
+        return RedirectResponse("/#settings-ok")
 
     @app.delete("/api/accounts/{name}")
     def oauth_out(name: str) -> dict:

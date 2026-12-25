@@ -53,6 +53,10 @@ class NotFound(ServiceError):
     pass
 
 
+# Человек ещё не решил: свежие моменты и то, что автопилот собрал, но никуда не поставил.
+WAITING = "(m.status='new' OR (m.status='kept' AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.moment_id=m.id)))"
+
+
 def quiet(_: float, __: str = "") -> None:
     """Отчёт о ходе работы, который никому не нужен."""
 
@@ -405,6 +409,8 @@ class Service:
         for text, limit in (("hook", 80), ("title", 150)):
             if text in out:
                 out[text] = " ".join(str(out[text]).split())[:limit]
+        if "hook" in out:
+            out["hook"] = overlay.drawable(out["hook"])
         if "tags" in out:
             out["tags"] = [t for t in (captions.TAG.sub("", str(t).lower()) for t in out["tags"]) if t][:8]
         if out.get("cam"):
@@ -414,6 +420,25 @@ class Service:
             out["cam"] = box
         if out.get("focus") is not None and "focus" in out:
             out["focus"] = min(max(float(out["focus"]), 0), 1)
+        if out.get("banner"):
+            spot = out["banner"]
+            wide = min(max(float(spot["w"]), 0.2), 1)
+            out["banner"] = {
+                "w": wide,
+                "h": min(max(float(spot["h"]), 0.01), 0.6),
+                "x": min(max(float(spot["x"]), 0), 1 - wide),
+                "y": min(max(float(spot["y"]), 0), 0.95),
+                "from": min(max(float(spot.get("from", render.HOOK_SECONDS)), 0), 10),
+                "moved": bool(spot.get("moved")),
+                "modes": {
+                    p: "card" if (spot.get("modes") or {}).get(p) == "card" else "overlay" for p in policy.PLATFORMS
+                },
+            }
+        if "words" in out:
+            out["words"] = [
+                {"t": round(float(w["t"]), 2), "d": round(float(w["d"]), 2), "w": str(w["w"])[:40]}
+                for w in (out["words"] or [])[:2000]
+            ]
         return out
 
     def _place(self, edit: dict, offer: dict | None) -> dict:
@@ -529,7 +554,9 @@ class Service:
 
     def _spec(self, moment: dict, offer: dict | None, platform: str) -> str:
         edit = moment["edit"]
-        used = {k: edit.get(k) for k in ("layout", "cam", "focus", "hook", "subs", "beep", "banner")}
+        used = {k: edit.get(k) for k in ("layout", "cam", "focus", "hook", "subs", "beep")}
+        spot = dict(edit.get("banner") or {})
+        mode = (spot.pop("modes", None) or {}).get(platform, "overlay")
         words = (
             edit.get("words") if edit.get("subs") else [w for w in edit.get("words") or [] if speech.is_swear(w["w"])]
         )
@@ -543,7 +570,9 @@ class Service:
             end=moment["end"],
             edit=used,
             words=words,
-            platform=platform,
+            # Площадки отличаются только показом баннера и верхним полем. Совпали - файл подойдёт обеим.
+            banner=spot and [spot, mode],
+            top=policy.PLATFORMS[platform].ui[0],
             campaign=offer and offer["id"],
             stamp=stamp,
             label=offer and self._label(offer),
@@ -596,6 +625,10 @@ class Service:
             label=self._label(offer) if offer else "",
         )
         out = self._folder(stream["id"]) / f"clip-{moment_id}-{platform}.mp4"
+        twin = self.db.one("SELECT * FROM renders WHERE moment_id=? AND spec=?", [moment_id, spec])
+        if twin and Path(twin["path"]).is_file():
+            shutil.copyfile(twin["path"], out)
+            return self._save_render(moment_id, platform, out, twin["duration"], spec)
         report(0.3, "Собираю ролик")
         made = render.run(
             job,
@@ -605,10 +638,13 @@ class Service:
             preset=self.config.x264_preset,
             progress=lambda part: report(0.3 + 0.7 * part, "Собираю ролик"),
         )
+        return self._save_render(moment_id, platform, out, made.duration, spec)
+
+    def _save_render(self, moment_id: int, platform: str, path: Path, duration: float, spec: str) -> dict:
         self.db.run(
             "INSERT OR REPLACE INTO renders(moment_id, variant, path, duration, spec, created_at) "
             "VALUES(?, ?, ?, ?, ?, ?)",
-            [moment_id, platform, str(out), made.duration, spec, now()],
+            [moment_id, platform, str(path), duration, spec, now()],
         )
         return self._ready(moment_id, platform, spec) or {}
 
@@ -662,20 +698,15 @@ class Service:
                 "checks": [asdict(c) for c in found],
                 "verdict": campaigns.verdict(found),
                 "render": ready["id"] if ready else None,
-                "text": captions.compose(
-                    moment["edit"],
-                    key,
-                    name=ch["name"],
-                    url=ch["url"],
-                    label=self._label(offer) if offer else "",
-                    link=offer["link"] if offer else "",
-                ),
+                "text": self._text(moment["edit"], key, ch["name"], ch["url"], offer),
             }
         return {
             **moment,
             "channel": {k: ch[k] for k in ("id", "name", "platform", "rights", "url")},
             "stream": {k: stream[k] for k in ("id", "title", "game", "duration", "started_at", "source")},
-            "campaign": {k: offer[k] for k in ("id", "name", "category")} if offer else None,
+            "campaign": {**{k: offer[k] for k in ("id", "name", "category")}, "label": self._label(offer)}
+            if offer
+            else None,
             "piece": piece,
             "frame": (folder / f"frame-{moment['id']}.jpg").is_file(),
             "versions": versions,
@@ -711,8 +742,11 @@ class Service:
         return self.db.all(
             "SELECT s.id, s.title, s.game, s.duration, s.status, s.started_at, s.created_at, s.source, s.url, "
             "s.analysis, c.name AS channel, c.platform, c.id AS channel_id, "
-            "(SELECT count(*) FROM moments m WHERE m.stream_id=s.id AND m.status='new') AS fresh, "
-            "(SELECT count(*) FROM moments m WHERE m.stream_id=s.id AND m.status='kept') AS kept "
+            f"(SELECT count(*) FROM moments m WHERE m.stream_id=s.id AND {WAITING}) AS fresh, "
+            "(SELECT count(*) FROM moments m WHERE m.stream_id=s.id AND EXISTS "
+            "(SELECT 1 FROM posts p WHERE p.moment_id=m.id)) AS kept, "
+            "(SELECT j.error FROM jobs j WHERE j.kind='ingest' AND json_extract(j.payload, '$.stream_id')=s.id "
+            "ORDER BY j.id DESC LIMIT 1) AS error "
             "FROM streams s JOIN channels c ON c.id=s.channel_id WHERE s.status!='past' ORDER BY s.id DESC"
         )
 
@@ -843,14 +877,7 @@ class Service:
             self.db.update("posts", post_id, status="failed", error=found[0].text)
             return self._need("posts", post_id, "Выпуск")
         clip = self.build(post["moment_id"], post["platform"], lambda p, n="": report(p * 0.6, n))
-        text = captions.compose(
-            moment["edit"],
-            post["platform"],
-            name=ch["name"],
-            url=ch["url"],
-            label=self._label(offer) if offer else "",
-            link=offer["link"] if offer else "",
-        )
+        text = self._text(moment["edit"], post["platform"], ch["name"], ch["url"], offer)
         # Отметка ставится до отправки: если процесс упадёт посередине, ролик не уйдёт второй раз сам.
         self.db.update("posts", post_id, status="sending", error=None)
         try:
@@ -907,7 +934,9 @@ class Service:
 
     def posts(self) -> list[dict]:
         rows = self.db.all(
-            "SELECT p.*, m.edit, m.stream_id, m.start, m.end, m.campaign_id, s.channel_id, c.name AS channel "
+            "SELECT p.*, m.edit, m.stream_id, m.start, m.end, m.campaign_id, s.channel_id, c.name AS channel, "
+            "c.url AS channel_url, (SELECT r.id FROM renders r WHERE r.moment_id=p.moment_id "
+            "AND r.variant=p.platform) AS render "
             "FROM posts p JOIN moments m ON m.id=p.moment_id JOIN streams s ON s.id=m.stream_id "
             "JOIN channels c ON c.id=s.channel_id ORDER BY p.at"
         )
@@ -918,7 +947,20 @@ class Service:
             row["campaign"] = offer["name"] if offer else None
             row["frame"] = (self._folder(row["stream_id"]) / f"frame-{row['moment_id']}.jpg").is_file()
             row["payout"] = campaigns.payout(offer["rules"], row["platform"], row["views"]) if offer else None
+            address = row.pop("channel_url")
+            if row["status"] != "live":
+                row["text"] = self._text(edit, row["platform"], row["channel"], address, offer)["text"]
         return rows
+
+    def _text(self, edit: dict, platform: str, name: str, url: str, offer: dict | None) -> dict:
+        return captions.compose(
+            edit,
+            platform,
+            name=name,
+            url=url,
+            label=self._label(offer) if offer else "",
+            link=offer["link"] if offer else "",
+        )
 
     # ---------- деньги ----------
 
@@ -995,7 +1037,7 @@ class Service:
                     break
                 self.db.update("moments", moment["id"], status="kept")
                 for platform in conf["platforms"]:
-                    self.enqueue("build", moment_id=moment["id"], platform=platform)
+                    self.enqueue("build", moment_id=moment["id"], platform=platform, auto=True)
                 done["kept"] += 1
         if conf["autopilot"] < 2:
             return done

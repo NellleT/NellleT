@@ -107,6 +107,14 @@ CHANNELS = [
     ),
 ]
 
+TITLES = {
+    "gde_moy_loot": "Прохожу хоррор на минимальной громкости",
+    "nochnoy_zhor": "Варю борщ для всего подъезда",
+    "mama_v_diskorde": "Разбираем ваши скриншоты с мамой",
+    "babushka_online": "Бабушка вышла в рейтинг",
+    "sosed_snizu": "Катаем, пока соседи не стучат",
+}
+
 PAST = {
     "twitch:kefirych": [
         "Прыжок веры не удался",
@@ -136,7 +144,7 @@ def fill(service: Service) -> None:
                 look={"cam": demo.CAM, "layout": "split"},
                 watch=int(login in ("kefirych", "tihiy_ded")),
             )
-        title = next((s.title for s in demo.SHOWS.values() if s.login == login), f"{game}, как обычно")
+        title = next((s.title for s in demo.SHOWS.values() if s.login == login), TITLES.get(login, game))
         for i in range(96):
             ago = (95 - i) * HOUR / 2
             rise = 1 + (ratio - 1) / (1 + math.exp((ago - 2.2 * HOUR) / (0.7 * HOUR)))
@@ -247,5 +255,7 @@ def fill(service: Service) -> None:
                     views=views,
                     created_at=at - 40 * DAY,
                 )
+    # В демо автопилот включён полностью, но берёт понемногу: видно и его работу, и свою.
+    service.save_settings({"autopilot": 2, "per_stream": 2})
     for show in demo.SHOWS.values():
         service.add_link(f"demo:{show.key}")

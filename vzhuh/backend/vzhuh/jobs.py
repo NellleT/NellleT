@@ -25,7 +25,9 @@ NAMES = {
 #: Тяжёлые задачи грузят процессор, лёгкие ждут сеть. Полосы раздельные, чтобы сборка не задерживала выпуск.
 LANES = {"heavy": ("ingest", "prepare", "build"), "light": ("publish", "scan", "views")}
 #: Порядок внутри тяжёлой полосы: сначала то, что человек ждёт прямо сейчас.
-URGENT = "CASE kind WHEN 'build' THEN 0 WHEN 'ingest' THEN 1 ELSE 2 END"
+# Сначала то, что ждёт человек, потом разбор и куски для просмотра, последними сборки автопилота.
+URGENT = """CASE kind WHEN 'build' THEN iif(json_extract(payload, '$.auto'), 3, 0)
+  WHEN 'ingest' THEN 1 ELSE 2 END"""
 RETRIES = 3
 
 

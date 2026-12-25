@@ -109,7 +109,8 @@ def command(job: Job, info: media.Probe, work: Path, out: Path, ffmpeg: str, pre
     if job.banner:
         overlay.banner(job.banner, w, job.label, work / "banner.png")
         inputs += ["-loop", "1", "-t", f"{job.duration:.3f}", "-i", "banner.png"]
-        graph.append(f"[{last}][{count}:v]overlay={x}:{y}:enable='{banner_window(job)}':shortest=0[bannered]")
+        graph.append(f"[{count}:v]scale={media.TO_709},format=yuva420p[banner]")
+        graph.append(f"[{last}][banner]overlay={x}:{y}:enable='{banner_window(job)}':shortest=0[bannered]")
         last, count = "bannered", count + 1
 
     if job.hook:
@@ -119,7 +120,8 @@ def command(job: Job, info: media.Probe, work: Path, out: Path, ffmpeg: str, pre
         top = min(max(top, policy.PLATFORMS[job.platform].ui[0] + 10), HEIGHT - h - 400)
         until = job.banner_from if job.banner and job.banner_mode == "overlay" else HOOK_SECONDS
         inputs += ["-loop", "1", "-t", f"{job.duration:.3f}", "-i", "hook.png"]
-        graph.append(f"[{last}][{count}:v]overlay={(WIDTH - 960) // 2}:{top}:enable='lt(t,{until:.2f})'[hooked]")
+        graph.append(f"[{count}:v]scale={media.TO_709},format=yuva420p[hook]")
+        graph.append(f"[{last}][hook]overlay={(WIDTH - 960) // 2}:{top}:enable='lt(t,{until:.2f})'[hooked]")
         last, count = "hooked", count + 1
 
     graph.append(f"[{last}]format=yuv420p[v]")
@@ -143,6 +145,7 @@ def command(job: Job, info: media.Probe, work: Path, out: Path, ffmpeg: str, pre
         preset,
         "-crf",
         "20",
+        *media.BT709,
         "-t",
         f"{job.duration:.3f}",
         "-movflags",
@@ -162,14 +165,18 @@ def _picture(job: Job, info: media.Probe) -> str:
         w, h = int(src.w * info.width) // 2 * 2, int(src.h * info.height) // 2 * 2
         return (
             f"crop={w}:{h}:{int(src.x * info.width)}:{int(src.y * info.height)},"
-            f"scale={int(dst.w)}:{int(dst.h)}:flags=lanczos,setsar=1"
+            f"scale={int(dst.w)}:{int(dst.h)}:flags=lanczos:{media.TO_709},setsar=1"
         )
+
+    # Матрица в файле не указана - читаем её так же, как это сделал бы проигрыватель.
+    guess = "bt709" if info.height >= 720 else "smpte170m"
+    source = "[0:v]" if info.matrix else f"[0:v]setparams=colorspace={guess}:range=tv,"
 
     if job.kind == "blur":
         part = parts[0]
         return (
-            f"[0:v]split=2[bg][fg];"
-            f"[bg]scale={WIDTH // 4}:{HEIGHT // 4}:force_original_aspect_ratio=increase,"
+            f"{source}split=2[bg][fg];"
+            f"[bg]scale={WIDTH // 4}:{HEIGHT // 4}:force_original_aspect_ratio=increase:{media.TO_709},"
             f"crop={WIDTH // 4}:{HEIGHT // 4},gblur=sigma=14,eq=brightness=-0.12:saturation=0.8,"
             f"scale={WIDTH}:{HEIGHT},setsar=1[soft];"
             f"[fg]{cut(part.src, part.dst)}[sharp];"
@@ -177,10 +184,10 @@ def _picture(job: Job, info: media.Probe) -> str:
         )
     if len(parts) == 2:
         return (
-            f"[0:v]split=2[p0][p1];[p0]{cut(parts[0].src, parts[0].dst)}[top];"
+            f"{source}split=2[p0][p1];[p0]{cut(parts[0].src, parts[0].dst)}[top];"
             f"[p1]{cut(parts[1].src, parts[1].dst)}[low];[top][low]vstack[base]"
         )
-    return f"[0:v]{cut(parts[0].src, parts[0].dst)}[base]"
+    return f"{source}{cut(parts[0].src, parts[0].dst)}[base]"
 
 
 def _sound(job: Job) -> str:

@@ -105,3 +105,15 @@ def test_reads_foreign_chat_logs(tmp_path):
     (tmp_path / "tw.json").write_text(twitch, encoding="utf-8")
     assert chat.load(tmp_path / "yt.json") == [Message(61, "Вася", "ахаха :joy:")]
     assert chat.load(tmp_path / "tw.json") == [Message(12.5, "Петя", "KEKW")]
+
+
+def test_ratio_reads_like_russian():
+    from vzhuh.highlights import times
+
+    assert [times(v) for v in (2.84, 3.0, 5.0, 12.4, 22)] == [
+        "в 2,8 раза",
+        "в 3 раза",
+        "в 5 раз",
+        "в 12 раз",
+        "в 22 раза",
+    ]

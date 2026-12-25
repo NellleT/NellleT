@@ -121,7 +121,7 @@ def detect(
         lag=lag,
         lag_measured=measured,
         messages=len(messages),
-        curve=squeeze(total, 900),
+        curve=squeeze(total, min(max(n // 4, 600), 8000)),
         moments=moments,
     )
 
@@ -261,7 +261,7 @@ def _reasons(people, usual, laugh, ask, words, voice, clips, peak, around) -> li
     top = around.start + int(np.argmax(people[around])) if people[around].size else peak
     ratio = (people[top] + 1) / (usual[top] + 1)
     if ratio >= 1.8 and people[top] >= 4:
-        out.append({"kind": "surge", "text": f"Чат ускорился в {_ru(ratio)} раза", "value": round(float(ratio), 1)})
+        out.append({"kind": "surge", "text": f"Чат ускорился {times(ratio)}", "value": round(float(ratio), 1)})
     if (count := int(laugh[around].max(initial=0))) >= 3:
         out.append({"kind": "laugh", "text": f"Смеются {count} чел. за {WINDOW} секунд", "value": count})
     near = [c for c in clips if c.offset - 8 <= peak <= c.offset + c.duration + 8]
@@ -271,7 +271,8 @@ def _reasons(people, usual, laugh, ask, words, voice, clips, peak, around) -> li
             {
                 "kind": "clips",
                 "value": len(near),
-                "text": f"Зрители сами нарезали {len(near)} шт., {views:,} просмотров".replace(",", " "),
+                "text": f"Зрители сами нарезали {len(near)} шт., " + f"{views:,} просмотров".replace(",", " "),
+                "views": views,
             }
         )
     if (count := int(ask[around].max(initial=0))) >= 2:
@@ -284,5 +285,10 @@ def _reasons(people, usual, laugh, ask, words, voice, clips, peak, around) -> li
     return out
 
 
-def _ru(value: float) -> str:
-    return f"{value:.1f}".replace(".", ",") if value < 10 else f"{value:.0f}"
+def times(value: float) -> str:
+    """2.84 → «в 2,8 раза», 12 → «в 12 раз»."""
+    shown = f"{value:.1f}".removesuffix(".0") if value < 10 else f"{value:.0f}"
+    if "." in shown:
+        return f"в {shown.replace('.', ',')} раза"
+    few = int(shown) % 10 in (2, 3, 4) and int(shown) % 100 not in (12, 13, 14)
+    return f"в {shown} {'раза' if few else 'раз'}"

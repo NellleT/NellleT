@@ -1,0 +1,115 @@
+/* Стол, бумажная лента с миллиметровкой и нож. Розовая сетка здесь не украшение: по ней читается время. */
+/* В узком шрифте нет знака рубля, а на странице про деньги он главный. Взят из Fira Sans Extra Condensed. */
+@font-face { font-family: 'Ruble'; src: url('./fonts/ruble.woff2') format('woff2'); font-weight: 100 900; unicode-range: U+20BD; }
+
+:root {
+  color-scheme: light dark;
+  --desk: light-dark(#e8ecea, #101c1d);
+  --paper: light-dark(#ffffff, #1a2b2c);
+  --ink: light-dark(#14211f, #edf3f1);
+  --ink-2: light-dark(#4b5b58, #a9bab7);
+  --line: light-dark(#c6cfcc, #35494a);
+  --mat: light-dark(#0f5257, #0c4448);
+  --mat-deep: light-dark(#0a3f43, #082f33);
+  --on-mat: #f2f7f6;
+  --on-mat-2: #b5d0cf;
+  --grid: light-dark(#f0aca6, #6d4444);
+  --grid-2: light-dark(#fbe2df, #2c3b3b);
+  --blade: #ffd200;
+  --blade-deep: #e6b800;
+  --stop: light-dark(#b3261e, #ff9d94);
+  --warn: light-dark(#7d5200, #f2c14b);
+  --ok: light-dark(#17603c, #7fd3a4);
+  --stop-bg: light-dark(#fbe5e2, #432221);
+  --warn-bg: light-dark(#fdf0cf, #3b3115);
+  --ok-bg: light-dark(#ddf0e5, #173a28);
+  --series: light-dark(#0f7a80, #3fa9ae);
+  --display: 'Sofia Sans Extra Condensed Variable', 'Ruble', 'Arial Narrow', sans-serif;
+  --clip: 'Dela Gothic One', sans-serif;
+}
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: 24px; }
+body {
+  margin: 0;
+  background: var(--desk);
+  color: var(--ink);
+  font: 400 16px/1.5 'Golos Text Variable', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p, ul, ol, dl, dd, figure, fieldset { margin: 0; padding: 0; }
+p, li, dd { text-wrap: pretty; }
+ul, ol { list-style: none; }
+fieldset { border: 0; min-width: 0; }
+h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1; text-wrap: balance; }
+h1 { font-size: clamp(2.5rem, 1.9rem + 2.4vw, 3.5rem); }
+h2 { font-size: 1.9rem; }
+h3 { font-size: 1.4rem; }
+a { color: inherit; text-underline-offset: 0.18em; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; opacity: 0.5; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 2px var(--blade); }
+.on-mat :focus-visible { outline-color: var(--blade); box-shadow: none; }
+img, video, canvas { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
+
+.num { font-family: var(--display); font-weight: 800; line-height: 1; }
+.tab { font-variant-numeric: tabular-nums; }
+.soft { color: var(--ink-2); }
+.small { font-size: 0.875rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.page { max-width: 1240px; margin: 0 auto; padding: 32px 24px 96px; }
+.stack > * + * { margin-top: 12px; }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.spread { justify-content: space-between; }
+
+/* Главная кнопка срезана наискосок, как сегмент сменного лезвия. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 18px;
+  border: 1.5px solid currentColor; border-radius: 2px; background: transparent;
+  font-weight: 600; text-decoration: none; white-space: nowrap;
+  transition: background-color 0.15s, transform 0.12s;
+}
+.btn:hover:not(:disabled) { background: color-mix(in srgb, currentColor 10%, transparent); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn.main {
+  border: 0; padding: 0 32px 0 20px; background: var(--blade); color: #14211f;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+.btn.main:hover:not(:disabled) { background: var(--blade-deep); }
+.btn.main:focus-visible { clip-path: none; }
+.btn.plain { border-color: transparent; padding: 0 10px; }
+.btn.slim { min-height: 36px; padding: 0 12px; font-size: 0.9375rem; }
+
+.field { display: grid; gap: 4px; }
+.field > span, .label { font-size: 0.875rem; font-weight: 500; color: var(--ink-2); }
+input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']), select, textarea {
+  width: 100%; min-height: 44px; padding: 8px 12px;
+  border: 1.5px solid var(--line); border-radius: 2px; background: var(--paper);
+}
+textarea { resize: vertical; line-height: 1.45; }
+input:hover, select:hover, textarea:hover { border-color: var(--ink-2); }
+input[type='checkbox'], input[type='radio'] { width: 20px; height: 20px; accent-color: var(--mat); flex: none; margin: 0; }
+input[type='range'] { width: 100%; accent-color: var(--mat); }
+.check { display: flex; gap: 10px; align-items: center; min-height: 36px; cursor: pointer; }
+
+.sheet { background: var(--paper); padding: 24px; }
+.empty { max-width: 34rem; padding: 40px 0; }
+.empty > * + * { margin-top: 12px; }
+
+table { width: 100%; border-collapse: collapse; }
+th { font-weight: 500; font-size: 0.875rem; color: var(--ink-2); text-align: left; }
+th, td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+td.right, th.right { text-align: right; padding-right: 0; padding-left: 12px; }
+
+@media (max-width: 720px) {
+  .page { padding: 24px 16px 112px; }
+  .sheet { padding: 18px 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

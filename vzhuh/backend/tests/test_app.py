@@ -2,6 +2,8 @@
 
 import dataclasses
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -58,7 +60,7 @@ def test_streams_are_analysed(ready):
     client, *_ = ready
     rows = client.get("/api/streams").json()
     assert {r["status"] for r in rows} == {"ready"} and len(rows) == 3
-    assert all(len(r["analysis"]["curve"]) == 900 and r["fresh"] >= 4 for r in rows)
+    assert all(len(r["analysis"]["curve"]) >= 1700 and r["fresh"] >= 4 for r in rows)
 
 
 def test_moment_becomes_a_real_vertical_clip(ready):
@@ -75,8 +77,23 @@ def test_moment_becomes_a_real_vertical_clip(ready):
     info = media.probe(row["path"])
     assert (info.width, info.height, info.has_audio) == (1080, 1920, True)
     assert abs(info.duration - (done["end"] - done["start"])) < 0.3
+    # Цвет баннера доезжает до ролика без сдвига.
+    spot = done["edit"]["banner"]
+    x, y = int((spot["x"] + spot["w"] * 0.93) * 1080), int((spot["y"] + spot["h"] * 0.4) * 1920)
+    look = f"scale=in_color_matrix=bt709,format=rgb24,crop=8:8:{x}:{y}"
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", "8", "-i", row["path"], "-frames:v", "1", "-vf", look, "-f", "rawvideo", "-"],
+        capture_output=True,
+        check=True,
+    ).stdout
+    assert all(abs(got - want) <= 6 for got, want in zip(raw[:3], (255, 210, 0)))
     part = client.get(f"/media/clip/{render_id}", headers={"Range": "bytes=0-99"})
     assert part.status_code == 206 and len(part.content) == 100
+
+    # Для TikTok версия такая же: второй раз не собираем, а копируем.
+    began = Path(row["path"]).stat().st_size
+    assert service.build(moment["id"], "tiktok")["path"] != row["path"]
+    assert Path(service.db.one("SELECT path FROM renders WHERE variant='tiktok'")["path"]).stat().st_size == began
 
     # Любая правка делает старый файл непригодным для выпуска.
     fixed = client.patch(f"/api/moments/{moment['id']}", json={"edit": {"hook": "Другой крючок"}}).json()

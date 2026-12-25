@@ -134,3 +134,9 @@ def test_subtitles_are_short_and_escaped():
     events = [line for line in text.splitlines() if line.startswith("Dialogue")]
     assert len(events) == len(words) and "{КУДА}" not in text and "Б**" in text
     assert all(len(line) <= 3 for line in speech.group(words))
+
+
+def test_hook_keeps_only_what_the_font_can_draw():
+    from vzhuh.overlay import drawable
+
+    assert drawable("Он не сохранился 😂 → 5000 ₽ «всё» ё…") == "Он не сохранился 5000 руб. «всё» ё…"

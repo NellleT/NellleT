@@ -23,6 +23,18 @@ def font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(FONT), size)
 
 
+def drawable(text: str) -> str:
+    """Только то, что есть в шрифте роликов: эмодзи и редкие знаки вышли бы пустыми рамками."""
+    face = font(40)
+    blank = bytes(face.getmask("\uffff"))
+    clean = "".join(
+        c
+        for c in text.replace("₽", " руб.")
+        if c.isspace() or (ord(c) > 31 and bytes(face.getmask(c)) not in (blank, b""))
+    )
+    return " ".join(clean.split())
+
+
 def accept_banner(data_path: Path, out: Path) -> tuple[int, int]:
     """Проверяет загруженный баннер и пересохраняет его в PNG без лишних метаданных."""
     if data_path.stat().st_size > MAX_BYTES:
