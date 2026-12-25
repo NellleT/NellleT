@@ -170,7 +170,7 @@ async function upload(c, event) {
 .risk { display: flex; gap: 10px; padding: 12px 14px; background: var(--stop-bg); color: var(--stop); max-width: 40rem; }
 .risk svg { flex: none; margin-top: 2px; }
 .presets { margin-top: 28px; }
-.presets > p { margin-top: 8px; }
+.presets > p { margin-top: 8px; max-width: 40rem; }
 .presets li { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding: 16px 0; border-bottom: 1px solid var(--line); max-width: 860px; }
 .presets h3 { margin-bottom: 4px; }
 @media (max-width: 720px) {
