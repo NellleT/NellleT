@@ -127,3 +127,7 @@ cd frontend && npm run check:design
 ```
 
 Интерфейс с мгновенным обновлением: `npm run dev` в `frontend`, сервер при этом запущен рядом.
+
+Для Claude Code в `.claude/skills` лежат два скилла, он подхватит их сам: `vzhuh-design` с правилами этого сайта и
+[`frontend-design`](https://github.com/anthropics/skills/tree/main/skills/frontend-design) от Anthropic (Apache 2.0) с
+общими. Если они спорят, прав первый.
