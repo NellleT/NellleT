@@ -43,7 +43,7 @@ def probe(path: Path, ffprobe: str = "ffprobe") -> Probe:
         "json",
         str(path),
     ]
-    done = subprocess.run(cmd, capture_output=True, text=True)
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode:
         raise MediaError(f"Файл не читается: {done.stderr.strip()[-300:] or path.name}")
     info = json.loads(done.stdout)
@@ -121,7 +121,7 @@ def frame(path: Path, at: float, out: Path, *, width: int = 480, ffmpeg: str = "
         "4",
         str(out),
     ]
-    done = subprocess.run(cmd, capture_output=True, text=True)
+    done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode or not out.is_file():
         raise MediaError(f"Не удалось снять кадр: {done.stderr.strip()[-300:]}")
     return out

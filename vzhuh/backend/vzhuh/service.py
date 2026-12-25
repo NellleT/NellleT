@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import shutil
@@ -482,12 +483,13 @@ class Service:
             report(0.05, "Качаю кусок записи")
             start = max(moment["start"] - PAD, 0)
             end = min(moment["end"] + PAD, stream["duration"] or moment["end"] + PAD)
-            out = self._folder(stream["id"]) / f"piece-{moment_id}.mp4"
+            out = self._folder(stream["id"]) / f"piece-{moment_id}-{start:.0f}-{end:.0f}.mp4"
             path, start, end = self.source(stream).piece(stream, start, end, out)
             self.db.run(
                 "INSERT OR REPLACE INTO pieces(moment_id, path, start, end) VALUES(?, ?, ?, ?)",
                 [moment_id, str(path), start, end],
             )
+            self._forget(piece, path)
             piece = {"path": str(path), "start": start, "end": end}
         report(0.7, "Снимаю кадр")
         at = min(max(moment["peak"], moment["start"]), moment["end"]) + 0.6 - piece["start"]
@@ -629,7 +631,7 @@ class Service:
             banner_from=float(spot.get("from", render.HOOK_SECONDS)),
             label=self._label(offer) if offer else "",
         )
-        out = self._folder(stream["id"]) / f"clip-{moment_id}-{platform}.mp4"
+        out = self._folder(stream["id"]) / f"clip-{moment_id}-{platform}-{spec}.mp4"
         twin = self.db.one("SELECT * FROM renders WHERE moment_id=? AND spec=?", [moment_id, spec])
         if twin and Path(twin["path"]).is_file():
             shutil.copyfile(twin["path"], out)
@@ -645,12 +647,26 @@ class Service:
         )
         return self._save_render(moment_id, platform, out, made.duration, spec)
 
+    @staticmethod
+    def _forget(old: dict | None, new: Path) -> None:
+        """Убирает прошлую версию файла.
+
+        У каждой версии своё имя: старая может играть в браузере, и Windows не дала бы её заменить.
+        Свою запись, загруженную с диска, не трогаем никогда.
+        """
+        path = Path(old["path"]) if old else new
+        if path != new and path.name.startswith(("piece-", "clip-")):
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)
+
     def _save_render(self, moment_id: int, platform: str, path: Path, duration: float, spec: str) -> dict:
+        old = self.db.one("SELECT path FROM renders WHERE moment_id=? AND variant=?", [moment_id, platform])
         self.db.run(
             "INSERT OR REPLACE INTO renders(moment_id, variant, path, duration, spec, created_at) "
             "VALUES(?, ?, ?, ?, ?, ?)",
             [moment_id, platform, str(path), duration, spec, now()],
         )
+        self._forget(old, path)
         return self._ready(moment_id, platform, spec) or {}
 
     def _ready(self, moment_id: int, platform: str, spec: str) -> dict | None:

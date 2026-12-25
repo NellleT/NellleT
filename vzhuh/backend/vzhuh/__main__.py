@@ -17,6 +17,9 @@ LOCAL = ("127.0.0.1", "localhost", "::1")
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        # На нерусской Windows вывод в файл или в чужое окно не знает кириллицы и уронил бы запуск.
+        stream.reconfigure(encoding="utf-8", errors="replace")
     args = argparse.ArgumentParser(prog="vzhuh", description="Вжух: нарезка стримов в вертикальные клипы")
     args.add_argument("--demo", action="store_true", help="выдуманные эфиры и цифры, ключи не нужны")
     args.add_argument("--host", default="127.0.0.1")

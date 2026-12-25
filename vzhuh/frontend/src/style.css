@@ -115,6 +115,11 @@ td.right, th.right { text-align: right; padding-right: 0; padding-left: 12px; }
   .page { padding: 24px 16px 112px; }
   .sheet { padding: 18px 16px; }
 }
+@media (max-width: 350px) {
+  th { font-size: 0.75rem; }
+  td { font-size: 0.9375rem; padding-right: 6px; }
+  td.right, th.right { padding-left: 6px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

@@ -104,6 +104,20 @@ def test_moment_becomes_a_real_vertical_clip(ready):
     assert fixed["versions"]["youtube"]["render"] is None
 
 
+def test_new_versions_never_overwrite_open_files(ready, tmp_path):
+    _, service, _ = ready
+    moment = service.db.one("SELECT id FROM moments ORDER BY id DESC LIMIT 1")["id"]
+    first, second, own = tmp_path / "clip-1.mp4", tmp_path / "clip-2.mp4", tmp_path / "моя запись.mp4"
+    for path in (first, second, own):
+        path.write_bytes(b"video")
+    service._save_render(moment, "tiktok", first, 10, "раз")
+    service._save_render(moment, "tiktok", second, 10, "два")
+    assert second.is_file() and not first.exists()
+    service._forget({"path": str(own)}, second)
+    assert own.is_file()
+    service.db.run("DELETE FROM renders WHERE moment_id=? AND variant='tiktok'", [moment])
+
+
 def test_edits_are_validated(ready):
     client, *_ = ready
     moment = best(client)

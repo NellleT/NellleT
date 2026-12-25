@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -96,6 +97,8 @@ class WebSource:
             [tool, "chatdownload", "--id", str(stream["external_id"]), "-o", str(out), "--collision", "Overwrite"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=3600,
         )
         if done.returncode or not out.is_file():
@@ -148,7 +151,15 @@ class WebSource:
             shutil.which(self.config.ffmpeg) or self.config.ffmpeg,
             *args,
         ]
-        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3 * 3600)
+        done = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=3 * 3600,
+            env={**os.environ, "PYTHONUTF8": "1"},  # иначе на русской Windows ошибки приходят кракозябрами
+        )
         if done.returncode:
             text = done.stderr.strip()
             if "No module named" in text:

@@ -35,13 +35,17 @@ const tables = computed(() => [['По кампаниям', data.value.campaigns]
       <div class="cols">
         <figure class="weeks">
           <h2>По неделям выхода</h2>
-          <div class="plot" @pointerleave="over = null">
-            <span v-for="k in [1, 0.5, 0]" :key="k" class="tick small tab" :style="{ bottom: `${k * 100}%` }">{{ k ? rub(top * k) : '0' }}</span>
-            <button v-for="w in data.weeks" :key="w.at" class="col" :aria-label="`Неделя с ${date(w.at)}: ${rub(w.rub)}`" @pointerenter="over = w" @focus="over = w" @blur="over = null">
-              <span class="val small tab" v-if="w === best || w === over">{{ rub(w.rub) }}</span>
-              <i :style="{ height: `${(w.rub / top) * 100}%` }" :class="{ on: w === over }" />
-              <span class="day small">{{ date(w.at) }}</span>
-            </button>
+          <div class="chart">
+            <!-- Невидимая копия верхней отметки: слева остаётся ровно столько места, сколько ей нужно. -->
+            <span class="gutter small tab">{{ rub(top) }}</span>
+            <div class="plot" @pointerleave="over = null">
+              <span v-for="k in [1, 0.5, 0]" :key="k" class="tick small tab" :style="{ bottom: `${k * 100}%` }">{{ k ? rub(top * k) : '0' }}</span>
+              <button v-for="w in data.weeks" :key="w.at" class="col" :aria-label="`Неделя с ${date(w.at)}: ${rub(w.rub)}`" @pointerenter="over = w" @focus="over = w" @blur="over = null">
+                <span class="val small tab" v-if="w === best || w === over">{{ rub(w.rub) }}</span>
+                <i :style="{ height: `${(w.rub / top) * 100}%` }" :class="{ on: w === over }" />
+                <span class="day small">{{ date(w.at) }}</span>
+              </button>
+            </div>
           </div>
         </figure>
 
@@ -77,7 +81,7 @@ const tables = computed(() => [['По кампаниям', data.value.campaigns]
         <ul>
           <li v-for="h in hours" :key="h.hour"><span class="num">{{ h.hour }}:00</span>
             <span class="track"><i :style="{ width: `${(h.ratio / most) * 100}%` }" /><em :style="{ left: `${(1 / most) * 100}%` }" /></span>
-            <span class="tab">×{{ String(h.ratio).replace('.', ',') }} <span class="small soft">{{ count(h.posts, 'ролик', 'ролика', 'роликов') }}</span></span></li>
+            <span class="tab">×{{ h.ratio.toFixed(2).replace('.', ',') }} <span class="small soft">{{ count(h.posts, 'ролик', 'ролика', 'роликов') }}</span></span></li>
         </ul>
       </section>
     </template>
@@ -92,10 +96,12 @@ const tables = computed(() => [['По кампаниям', data.value.campaigns]
 <style scoped>
 .sub { margin-top: 12px; font-size: 1.125rem; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 40px 64px; margin-top: 44px; align-items: start; }
-.plot { position: relative; display: flex; justify-content: space-around; height: 190px; margin: 34px 0 34px 66px; background: var(--paper);
+.chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin: 34px 0; }
+.gutter { visibility: hidden; white-space: nowrap; }
+.plot { position: relative; display: flex; justify-content: space-around; height: 190px; background: var(--paper);
   background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(var(--grid-2) 1px, transparent 1px); background-size: 100% 50%, 100% 10%; border-bottom: 2px solid var(--ink); }
 .tick { position: absolute; right: calc(100% + 8px); transform: translateY(50%); color: var(--ink-2); white-space: nowrap; }
-.col { position: relative; flex: 1; border: 0; padding: 0; background: none; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: default; }
+.col { position: relative; flex: 1; min-width: 0; border: 0; padding: 0; background: none; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: default; }
 .col i { width: 22px; background: var(--series); border-radius: 4px 4px 0 0; }
 .col i.on { background: var(--ink); }
 .val { white-space: nowrap; font-weight: 600; line-height: 1.5; }
@@ -103,6 +109,7 @@ const tables = computed(() => [['По кампаниям', data.value.campaigns]
 .near ul { margin: 14px 0; }
 .near li { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
 section > table { margin-top: 8px; }
+td.right { white-space: nowrap; }
 .hours { margin-top: 48px; max-width: 620px; }
 .hours ul { margin-top: 14px; display: grid; gap: 10px; }
 .hours li { display: grid; grid-template-columns: 58px minmax(0, 1fr) 130px; gap: 14px; align-items: center; }
@@ -111,8 +118,11 @@ section > table { margin-top: 8px; }
 .track i { display: block; height: 100%; background: var(--series); border-radius: 0 4px 4px 0; }
 .track em { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
 @media (max-width: 560px) {
-  .plot { margin-left: 58px; }
   .col:nth-of-type(even) .day { display: none; }
   .hours li { grid-template-columns: 48px minmax(0, 1fr) 108px; }
+}
+@media (max-width: 380px) {
+  .col:nth-of-type(3n + 1) .day { display: inline; }
+  .col:not(:nth-of-type(3n + 1)) .day { display: none; }
 }
 </style>

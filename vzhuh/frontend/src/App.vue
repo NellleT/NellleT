@@ -125,4 +125,8 @@ footer { max-width: 1240px; margin: 0 auto; padding: 0 24px 40px; color: var(--i
   .toasts { right: 16px; bottom: 76px; }
   footer { padding: 0 16px 96px; }
 }
+@media (max-width: 350px) {
+  nav { padding-inline: 0; }
+  nav a { padding: 0 2px; font-size: 0.8125rem; gap: 3px; }
+}
 </style>
