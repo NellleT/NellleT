@@ -27,7 +27,8 @@ def load_dotenv(path: Path) -> None:
         value = value.strip()
         if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
-        os.environ.setdefault(key.strip(), value)
+        if value:  # пустой ключ сбил бы вход в Claude через ant auth login
+            os.environ.setdefault(key.strip(), value)
 
 
 @dataclass(frozen=True)
@@ -78,7 +79,11 @@ class Config:
 
 def load() -> Config:
     load_dotenv(PROJECT / ".env")
-    env = os.environ.get
+
+    def env(name: str, default: str) -> str:
+        # Пустая строка из скопированного .env.example значит «не задано».
+        return os.environ.get(name, "").strip() or default
+
     return Config(
         data=Path(env("VZHUH_DATA", str(PROJECT / "data"))).expanduser().resolve(),
         demo=env("VZHUH_DEMO", "") in ("1", "true", "yes"),

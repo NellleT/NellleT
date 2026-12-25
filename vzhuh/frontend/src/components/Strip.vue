@@ -91,7 +91,8 @@ function down(event) {
 function move(event) {
   if (cut.value?.live) {
     const { row, t } = point(event)
-    cut.value.b = row === cut.value.row ? t : row.i > cut.value.row.i ? cut.value.row.to : cut.value.row.from
+    const from = cut.value.row
+    cut.value.b = row.i === from.i ? t : row.i > from.i ? from.to : from.from
   }
 }
 function up() {

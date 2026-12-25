@@ -415,9 +415,9 @@ def create_app(config: Config) -> FastAPI:
         if name not in ("youtube", "tiktok"):
             raise NotFound("Такой площадки нет")
         if error or not code:
-            return RedirectResponse("/#settings-denied")
+            return RedirectResponse("/#setup-denied")
         service.accounts.finish(name, code, state)
-        return RedirectResponse("/#settings-ok")
+        return RedirectResponse("/#setup-ok")
 
     @app.delete("/api/accounts/{name}")
     def oauth_out(name: str) -> dict:

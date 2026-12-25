@@ -140,3 +140,32 @@ def test_hook_keeps_only_what_the_font_can_draw():
     from vzhuh.overlay import drawable
 
     assert drawable("Он не сохранился 😂 → 5000 ₽ «всё» ё…") == "Он не сохранился 5000 руб. «всё» ё…"
+
+
+def test_titles_do_not_repeat_and_fit():
+    from vzhuh.captions import Facts, template
+
+    reasons = [{"kind": "voice", "value": 20}, {"kind": "laugh", "value": 22}, {"kind": "surge", "value": 5}]
+    facts = Facts(name="Кефирыч", game="Прыг", quote="верните деда", reasons=reasons)
+    first = template(facts).titles
+    second = template(Facts(**{**vars(facts), "shown": first})).titles
+    assert len({*first, *second}) == 6
+    assert all(len(t) <= 80 for t in first + second)
+    assert any("22 человека засмеялись" in t for t in first + second)
+    assert len(template(Facts(name="Кто-то")).titles) == 3
+
+
+def test_copied_example_env_keeps_defaults(monkeypatch):
+    from vzhuh import config
+
+    example = config.PROJECT / ".env.example"
+    names = [
+        line.split("=")[0]
+        for line in example.read_text(encoding="utf-8").splitlines()
+        if "=" in line and line[0] != "#"
+    ]
+    for name in names:
+        monkeypatch.setenv(name, "")
+    got = config.load()
+    assert got.data == config.PROJECT / "data" and got.twitch_downloader == "TwitchDownloaderCLI"
+    assert got.whisper_model == "small" and got.password == "" and not any(got.connections().values())

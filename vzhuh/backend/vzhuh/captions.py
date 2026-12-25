@@ -27,6 +27,8 @@ class Facts:
     speech: str = ""
     chat: list[str] = field(default_factory=list)
     best_titles: list[str] = field(default_factory=list)
+    #: Что человек уже видел и не выбрал.
+    shown: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -45,21 +47,43 @@ class CaptionError(RuntimeError):
 
 
 def template(facts: Facts) -> Captions:
-    kinds = {r["kind"]: r.get("value", 0) for r in facts.reasons}
+    """Названия по шаблонам. Уже показанные уходят в конец очереди."""
+    titles = sorted(_pool(facts), key=lambda t: t in facts.shown)[:3]
     quote = _sentence(facts.quote)
-    where = f" в {facts.game}" if facts.game else ""
-    titles = []
+    return Captions(titles=titles, hook=_cut(drawable(quote or titles[0]), MAX_HOOK), tags=tags(facts.name, facts.game))
+
+
+def _pool(facts: Facts) -> list[str]:
+    """Имя и игру не склоняем: у ников падежей не угадать, поэтому они стоят отдельно."""
+    kinds = {r["kind"]: r.get("value", 0) for r in facts.reasons}
+    name, game, quote = facts.name, facts.game, _sentence(facts.quote)
+    out = []
     if quote:
-        titles += [f"{quote}. {facts.name}", f"Чат сразу всё понял: «{quote.lower()}»"]
+        out += [f"{quote}. {name}", f"Чат сразу всё понял: «{quote.lower()}»"]
     if "voice" in kinds:
-        titles.append(f"{facts.name} кричит, чат рыдает. Убавь звук")
+        out.append(f"{name} кричит, чат рыдает. Убавь звук")
     if "ask" in kinds:
-        titles.append(f"{facts.name}: момент, который попросили вырезать")
-    if kinds.get("laugh", 0) >= 8:
-        titles.append(f"{kinds['laugh']} человек заржали одновременно")
-    titles += [f"{facts.name}{where}: лучшее с эфира", f"Что было на стриме {facts.name}"]
-    return Captions(
-        titles=_unique(titles)[:3], hook=_cut(drawable(quote or titles[0]), MAX_HOOK), tags=tags(facts.name, facts.game)
+        out.append(f"Чат попросил клип, держите. {name}")
+    if (count := int(kinds.get("laugh", 0))) >= 8:
+        out.append(f"{count} {_people(count)} одновременно. {name}")
+    if quote:
+        out.append(f"Когда весь чат пишет «{quote.lower()}»")
+    if "surge" in kinds:
+        out.append(f"После этого чат было не остановить. {name}")
+    if "clips" in kinds:
+        out.append(f"Зрители успели вырезать это раньше меня. {name}")
+    if "voice" in kinds:
+        out.append(f"Сделай потише, сейчас будет громко. {name}")
+    if game:
+        out += [f"{name}, {game}: лучшее с эфира", f"Зашёл посмотреть {game}, а тут такое. {name}"]
+    out += [f"{name}, что это было", f"Момент со стрима, который хочется пересмотреть. {name}", f"{name}: обычный эфир"]
+    return _unique(_cut(t, MAX_TITLE) for t in out)
+
+
+def _people(n: int) -> str:
+    few = n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14)
+    return (
+        "человека засмеялись" if few else "человек засмеялся" if n % 10 == 1 and n % 100 != 11 else "человек засмеялись"
     )
 
 
@@ -142,6 +166,8 @@ def prompt(facts: Facts) -> str:
     text = f"<moment>\n{safe(chr(10).join(lines))}\n</moment>"
     if facts.best_titles:
         text += "\n\nНазвания, которые уже хорошо зашли у этого канала:\n" + safe("\n".join(facts.best_titles[:5]))
+    if facts.shown:
+        text += "\n\nЭти уже предлагали, нужны другие:\n" + safe("\n".join(facts.shown[-12:]))
     return text + "\n\nПридумай три названия, крючок и хештеги."
 
 

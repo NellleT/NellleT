@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import Blade from './components/Blade.vue'
 import Icon from './components/Icon.vue'
 import Logo from './components/Logo.vue'
-import { api } from './api.js'
+import { api, page } from './api.js'
 import Banners from './pages/Banners.vue'
 import Cut from './pages/Cut.vue'
 import Money from './pages/Money.vue'
@@ -14,7 +14,7 @@ import Tape from './pages/Tape.vue'
 import { plural } from './format.js'
 import { close, start, store } from './store.js'
 
-const pages = { tape: Tape, cut: Cut, radar: Radar, release: Release, banners: Banners, money: Money, settings: Settings }
+const pages = { tape: Tape, cut: Cut, radar: Radar, release: Release, banners: Banners, money: Money, setup: Settings }
 const nav = computed(() => [
   ['tape', 'Лента', store.state?.fresh],
   ['radar', 'Радар'],
@@ -65,13 +65,14 @@ onMounted(start)
           <span class="what">{{ running.name }}<template v-if="rest > 0">, ещё {{ rest }}</template></span>
           <Blade :value="running.progress" :label="running.note || running.name" :parts="6" />
         </p>
-        <a href="#settings" class="gear" :aria-current="here === 'settings' ? 'page' : undefined"><Icon name="gear" :size="22" /><span>Настройки</span></a>
+        <a href="#setup" class="gear" :aria-current="here === 'setup' ? 'page' : undefined"><Icon name="gear" :size="22" /><span>Настройки</span></a>
       </div>
     </header>
     <main id="content" ref="content" tabindex="-1">
       <component :is="pages[store.route.name]" v-if="store.settings" :key="store.route.name + (store.route.id ?? '')" />
       <p v-else-if="store.offline" class="page">Сервер не отвечает. Запусти его командой <code>python -m vzhuh</code> и обнови страницу.</p>
     </main>
+    <footer v-if="page" class="small">Витрина: стримеры, магазин и цифры выдуманы, картинки нарисованы программой. Новые эфиры, сборка и публикация работают в самом Вжухе на компьютере.</footer>
   </template>
   <div class="toasts" aria-live="polite">
     <div v-for="t in store.toasts" :key="t.id" :class="['toast', { failed: t.bad }]" :role="t.bad ? 'alert' : undefined">
@@ -82,7 +83,7 @@ onMounted(start)
 </template>
 
 <style scoped>
-header { display: flex; align-items: center; gap: 28px; min-height: 68px; padding: 0 24px; max-width: 1240px; margin: 0 auto; }
+header { display: flex; align-items: center; gap: 28px; min-height: 68px; padding: env(safe-area-inset-top) 24px 0; max-width: 1240px; margin: 0 auto; }
 .home { text-decoration: none; }
 nav { display: flex; gap: 4px; }
 nav a { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px;
@@ -99,6 +100,7 @@ nav a[aria-current] .n { color: #14211f; }
 .gear:hover, .gear[aria-current] { color: var(--ink); }
 .gear[aria-current] span { text-decoration: underline; text-decoration-thickness: 3px; text-decoration-color: var(--blade); text-underline-offset: 6px; }
 #content { outline: none; overflow-x: clip; }
+footer { max-width: 1240px; margin: 0 auto; padding: 0 24px 40px; color: var(--ink-2); }
 .skip { position: absolute; left: 16px; top: -60px; z-index: 20; background: var(--blade); color: #14211f; padding: 12px 16px; }
 .skip:focus { top: 12px; }
 .bad { color: var(--stop); }
@@ -114,12 +116,13 @@ nav a[aria-current] .n { color: #14211f; }
 .toast button { flex: none; width: 36px; height: 30px; display: grid; place-content: center; border: 0; background: none; }
 
 @media (max-width: 860px) {
-  header { padding: 0 16px; min-height: 58px; gap: 12px; }
+  header { padding: env(safe-area-inset-top) 16px 0; min-height: 58px; gap: 12px; }
   .gear span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .right { gap: 6px; }
   nav { position: fixed; inset: auto 0 0; z-index: 15; justify-content: space-around; gap: 0; background: var(--paper);
     border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
   nav a { flex: 1; justify-content: center; padding: 0 4px; min-height: 46px; font-size: 0.9375rem; gap: 4px; }
   .toasts { right: 16px; bottom: 76px; }
+  footer { padding: 0 16px 96px; }
 }
 </style>

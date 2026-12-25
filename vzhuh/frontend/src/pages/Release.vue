@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import Blade from '../components/Blade.vue'
 import Icon from '../components/Icon.vue'
-import { api, media } from '../api.js'
+import { api, media, page } from '../api.js'
 import { count, date, dayKey, dayName, money, number, timeIn } from '../format.js'
 import { attempt, platformName, poll, store, toast } from '../store.js'
 
@@ -94,7 +94,8 @@ watch(() => store.tick, load)
               </form>
             </div>
             <div class="do">
-              <a v-if="p.render" class="btn slim" :href="media.clip(p.render, true)" download><Icon name="save" :size="18" /> Ролик</a>
+              <a v-if="page" class="btn slim" :href="`#cut-${p.moment_id}`"><Icon name="play" :size="18" /> Ролик</a>
+              <a v-else-if="p.render" class="btn slim" :href="media.clip(p.render, true)" download><Icon name="save" :size="18" /> Ролик</a>
               <button class="btn slim" @click="copy(p)"><Icon name="copy" :size="18" /> Подпись</button>
               <button class="btn plain slim" @click="drop(p)">Убрать</button>
             </div>
@@ -104,7 +105,7 @@ watch(() => store.tick, load)
 
       <section class="part">
         <h2 v-if="days.length">По расписанию</h2>
-        <p v-if="days.length" class="soft">Время {{ city }}{{ apart ? ', рядом твоё' : '' }}. Часы выхода меняются в <a href="#settings">настройках</a>.</p>
+        <p v-if="days.length" class="soft">Время {{ city }}{{ apart ? ', рядом твоё' : '' }}. Часы выхода меняются в <a href="#setup">настройках</a>.</p>
         <div v-for="d in days" :key="d.name" class="day">
           <h3>{{ d.name }}</h3>
           <ul>

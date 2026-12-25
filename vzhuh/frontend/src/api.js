@@ -1,3 +1,5 @@
+/** Витрина: страница открыта по ссылке, без сервера за спиной. */
+export const page = __PAGE__
 let impl = null
 if (__PAGE__) impl = (await import('./page/fake.js')).default
 

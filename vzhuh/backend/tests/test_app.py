@@ -173,6 +173,13 @@ def test_autopilot_respects_rights(ready):
     assert service.autopilot()["kept"] == 0  # второй шаг не набирает сверх лимита
 
 
+def test_other_titles_are_really_other(ready):
+    client, *_ = ready
+    moment = best(client)
+    rounds = [client.post(f"/api/moments/{moment['id']}/words").json()["edit"]["titles"] for _ in range(3)]
+    assert not set(moment["edit"]["titles"]) & set(rounds[0]) and rounds[0] != rounds[1] != rounds[2]
+
+
 def test_loud_only_moments_wait_for_a_person(ready):
     client, service, _ = ready
     moment = best(client)

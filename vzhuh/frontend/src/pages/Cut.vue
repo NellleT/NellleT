@@ -6,7 +6,7 @@ import Checks from '../components/Checks.vue'
 import Icon from '../components/Icon.vue'
 import Preview from '../components/Preview.vue'
 import Ruler from '../components/Ruler.vue'
-import { api, media } from '../api.js'
+import { api, media, page } from '../api.js'
 import { clock, count, dayName, parseClock, timeIn } from '../format.js'
 import { covered, groupWords } from '../layout.js'
 import { attempt, platformName, poll, store, toast } from '../store.js'
@@ -224,7 +224,7 @@ const shapes = {
               <input :value="line.map((w) => w.w).join(' ')" :aria-label="`Субтитр на ${clock(line[0].t - moment.start, true)}`" @change="retype(line, $event)" /></li>
           </ol>
         </details>
-        <p v-else-if="moment.edit.subs" class="small soft">Речи нет или распознавание не подключено. Как включить, написано в <a href="#settings">настройках</a>.</p>
+        <p v-else-if="moment.edit.subs" class="small soft">Речи нет или распознавание не подключено. Как включить, написано в <a href="#setup">настройках</a>.</p>
       </section>
 
       <section>
@@ -256,7 +256,7 @@ const shapes = {
           <span v-if="building" class="row"><Blade :value="building.progress" label="Сборка ролика" :parts="10" /> {{ building.note || 'в очереди' }}</span>
           <template v-else-if="version.render">
             <button class="btn" @click="final = true"><Icon name="play" /> Готовый ролик</button>
-            <a class="btn plain" :href="media.clip(version.render, true)" download><Icon name="save" /> Скачать</a>
+            <a v-if="!page" class="btn plain" :href="media.clip(version.render, true)" download><Icon name="save" /> Скачать</a>
           </template>
           <button v-else class="btn" @click="build">Собрать ролик</button>
         </div>

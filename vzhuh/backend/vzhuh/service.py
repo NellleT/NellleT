@@ -534,13 +534,17 @@ class Service:
             speech=" ".join(inside),
             chat=edit.get("chat") or [],
             best_titles=[r["edit"].get("title", "") for r in best],
+            shown=edit.get("offered") or edit.get("titles") or [],
         )
         text = (
             captions.with_claude(facts, self.config.claude_model)
             if self.config.claude_model
-            else (captions.template(facts))
+            else captions.template(facts)
         )
+        # Следующее нажатие покажет другое, а когда шаблоны кончатся, пойдёт по кругу.
+        again = set(text.titles) & set(facts.shown)
         edit |= {
+            "offered": text.titles if again else [*facts.shown, *text.titles][-30:],
             "titles": text.titles,
             "title": text.titles[0],
             "hook": text.hook,

@@ -191,7 +191,7 @@ onBeforeUnmount(() => removeEventListener('keydown', keys))
         <p class="notes small">
           <span v-if="stream.analysis.messages">Линия показывает, как бурлит чат: {{ count(stream.analysis.messages, 'сообщение', 'сообщения', 'сообщений') }}.
             <template v-if="stream.analysis.lag_measured">Он отстаёт от картинки на {{ stream.analysis.lag }} с, это учтено.</template></span>
-          <span v-else>Чата у записи нет, линия показывает громкость.<template v-if="stream.platform === 'twitch'"> Как его подключить, написано в <a href="#settings">настройках</a>.</template></span>
+          <span v-else>Чата у записи нет, линия показывает громкость.<template v-if="stream.platform === 'twitch'"> Как его подключить, написано в <a href="#setup">настройках</a>.</template></span>
           <span>Проведи по бумаге, чтобы вырезать свой кусок.</span>
         </p>
       </template>

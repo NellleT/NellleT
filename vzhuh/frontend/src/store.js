@@ -13,7 +13,7 @@ export const store = reactive({
   stream: null,
 })
 
-const PAGES = ['tape', 'cut', 'radar', 'release', 'banners', 'money', 'settings']
+const PAGES = ['tape', 'cut', 'radar', 'release', 'banners', 'money', 'setup']
 
 export function go(name, id) {
   location.hash = id == null ? name : `${name}-${id}`
