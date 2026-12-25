@@ -48,9 +48,15 @@ function shrink(key, data, size) {
     await unlink(from)
   })
 }
+const sizes = {}
 for (const c of campaigns.filter((c) => c.banner_path)) {
-  await save(`banner-${c.id}`, `banner-${c.id}.png`, await file(`banner/${c.id}`))
+  const picture = await file(`banner/${c.id}`)
+  sizes[c.id] = { width: picture.readUInt32BE(16), height: picture.readUInt32BE(20) } // так они лежат в заголовке PNG
+  await save(`banner-${c.id}`, `banner-${c.id}.png`, picture)
   c.banner_path = 'banner.png' // путь на диске посторонним не нужен
+  if (!c.banner_video) continue
+  await save(`ad-${c.id}`, `ad-${c.id}.webm`, await file(`banner/${c.id}/video`))
+  c.banner_video = 'banner.webm'
 }
 const same = new Map()
 for (const m of moments) {
@@ -68,16 +74,16 @@ await Promise.all(Array.from({ length: Math.max(availableParallelism() >> 1, 1) 
 const used = new Set(Object.values(media).map((f) => f.split('/').at(-1)))
 for (const name of await readdir(`${out}media`)) if (!used.has(name)) await unlink(`${out}media/${name}`)
 
-// Где сервер сам поставит баннер в каждой раскладке и какие названия предложит следующими.
-const spots = {}
+// Куда сервер сам поставит баннер в каждой раскладке и с каждой кампанией: ниже витрина должна ответить так же.
+const placed = []
+const tries = campaigns.flatMap((c) => ['split', 'fill', 'blur'].map((layout) => ({ campaign_id: c.id, edit: { layout } })))
+for (const m of streams.map((s) => moments.find((one) => one.stream_id === s.id))) { // по одному с каждого эфира: у них разные вебки
+  for (const patch of tries) placed.push([m.id, patch, await ask(`/moments/${m.id}`, 'PATCH', patch)])
+  await ask(`/moments/${m.id}`, 'PATCH', { campaign_id: m.campaign_id, edit: { layout: m.edit.layout } })
+}
+// Какие названия он предложит следующими.
 const variants = {}
 for (const m of moments) {
-  spots[m.id] = {}
-  for (const layout of ['split', 'fill', 'blur']) {
-    const { edit } = await ask(`/moments/${m.id}`, 'PATCH', { edit: { layout, banner: m.edit.banner && { ...m.edit.banner, moved: false } } })
-    if (edit.banner) spots[m.id][layout] = Object.fromEntries('xywh'.split('').map((k) => [k, edit.banner[k]]))
-  }
-  await ask(`/moments/${m.id}`, 'PATCH', { edit: { layout: m.edit.layout } })
   variants[m.id] = []
   for (let i = 0; i < 4; i++) {
     const { edit } = await ask(`/moments/${m.id}/words`, 'POST', {})
@@ -91,7 +97,7 @@ const round = (list) => list.map((v) => Math.round(v * 100) / 100)
 const slim = streams.map((s) => ({ ...s, analysis: { ...s.analysis, curve: round(s.analysis.curve) } }))
 // Проверки, подписи и выпуски витрина считает сама, хранить их незачем.
 const bare = moments.map(({ versions, posts, campaign, ...m }) => m)
-const raw = { version: state.version, at, settings, radar, streams: slim, campaigns, posts, moments: bare, clips, spots, variants, media }
+const raw = { version: state.version, at, settings, radar, streams: slim, campaigns, posts, moments: bare, clips, sizes, variants, media }
 
 /* ---------- сверка ---------- */
 const wrong = []
@@ -107,16 +113,23 @@ for (const m of moments) {
     compare(`момент ${m.id} ${key}, собран ли`, !!mine.versions[key].render, !!theirs.render)
   }
 }
+const other = create(raw, { live: false, now: () => at })
+for (const [id, patch, theirs] of placed) {
+  const { edit, versions } = await other.call('PATCH', `/moments/${id}`, patch)
+  const name = `момент ${id}, кампания ${patch.campaign_id}, ${patch.edit.layout}`
+  for (const key of ['x', 'y', 'w', 'h', 'at', 'from']) compare(`${name}: баннер, ${key}`, edit.banner?.[key] ?? null, theirs.edit.banner?.[key] ?? null)
+  for (const key of Object.keys(theirs.versions)) compare(`${name}, ${key}: проверки`, versions[key].checks, theirs.versions[key].checks)
+}
 const mine = await fake.call('GET', '/money')
-for (const key of ['rub', 'waiting', 'views', 'posts', 'campaigns', 'channels', 'weeks', 'near']) compare(`деньги, ${key}`, mine[key], money[key])
+for (const key of ['rub', 'waiting', 'views', 'posts', 'campaigns', 'channels', 'weeks', 'near', 'claims']) compare(`деньги, ${key}`, mine[key], money[key])
 for (const [i, h] of money.hours.entries()) compare(`деньги, час ${h.hour}`, mine.hours[i].ratio, h.ratio)
 const list = await fake.call('GET', '/posts')
-for (const [i, p] of posts.entries()) compare(`выпуск ${p.id}`, [list[i].id, list[i].payout, list[i].text, list[i].campaign], [p.id, p.payout, p.text, p.campaign])
+for (const [i, p] of posts.entries()) compare(`выпуск ${p.id}`, [list[i].id, list[i].payout, list[i].claim, list[i].text, list[i].campaign], [p.id, p.payout, p.claim, p.text, p.campaign])
 const counted = await fake.call('GET', '/state')
 for (const key of ['fresh', 'planned', 'drafts']) compare(`счётчик ${key}`, counted[key], state[key])
 if (wrong.length) throw new Error(`Правила разошлись:\n${wrong.join('\n')}`)
 
 await writeFile(`${out}demo.json`, JSON.stringify(raw))
-const sizes = await Promise.all(Object.values(media).map((f) => stat(out + f.slice(2)).then((s) => s.size)))
-const total = sizes.reduce((a, b) => a + b, (await readFile(`${out}demo.json`)).length)
-console.log(`Готово: ${moments.length} моментов, ${same.size} готовых роликов, ${sizes.length + 1} файлов, ${(total / 1048576).toFixed(1)} МБ. Правила совпали`)
+const weights = await Promise.all(Object.values(media).map((f) => stat(out + f.slice(2)).then((s) => s.size)))
+const total = weights.reduce((a, b) => a + b, (await readFile(`${out}demo.json`)).length)
+console.log(`Готово: ${moments.length} моментов, ${same.size} готовых роликов, ${weights.length + 1} файлов, ${(total / 1048576).toFixed(1)} МБ. Правила совпали`)

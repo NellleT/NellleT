@@ -16,12 +16,17 @@ const emit = defineEmits(['time', 'banner'])
 
 const canvas = ref(null)
 const video = ref(null)
+const ad = ref(null)
 const playing = ref(false)
 const muted = ref(true)
 const ready = ref(false)
-const at = ref(0)
+const at = ref(0) // секунда ролика без вставки
+const shown = ref(0) // секунда на счётчике
+const visible = ref(true)
 let banner = null
 let raf = 0
+/** Где мы относительно вставки: до неё, пока она играет или уже после. */
+let part = 'before'
 
 const edit = computed(() => props.moment.edit)
 const piece = computed(() => props.moment.piece)
@@ -31,10 +36,37 @@ const words = computed(() => groupWords((edit.value.words ?? [])
   .map((w) => ({ ...w, t: Math.max(w.t - props.moment.start, 0) }))))
 const mode = computed(() => edit.value.banner?.modes?.[props.platform] ?? 'overlay')
 const from = computed(() => edit.value.banner?.from ?? 3)
+/** Видеобаннер. Заставкой он стоит как картинка, поэтому там его нет. */
+const movie = computed(() => (edit.value.banner && mode.value !== 'card' && props.moment.campaign?.seconds) || 0)
+const insert = computed(() => (mode.value === 'insert' && movie.value ? edit.value.banner.at : null))
+const total = computed(() => length.value + (insert.value == null ? 0 : movie.value))
 
 function bannerOn(t) {
   if (!edit.value.banner || !banner?.complete || !banner.naturalWidth) return false
+  if (insert.value != null) return part === 'ad' || (!playing.value && Math.abs(t - insert.value) < 0.06)
   return mode.value === 'card' ? t < 5 || t > Math.max(length.value - 5, 5) : t >= from.value
+}
+
+/** Кадр, на котором чужая реклама уже закрыта. Пятен нет - берём прямо с видео. */
+const clean = document.createElement('canvas')
+const tiny = document.createElement('canvas')
+function source(v) {
+  const spots = edit.value.cover ?? []
+  if (!spots.length) return v
+  if (clean.width !== v.videoWidth || clean.height !== v.videoHeight) Object.assign(clean, { width: v.videoWidth, height: v.videoHeight })
+  const g = clean.getContext('2d')
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(v, 0, 0)
+  for (const s of spots) {
+    const [x, y, w, h] = [s.x * clean.width, s.y * clean.height, s.w * clean.width, s.h * clean.height]
+    const cell = Math.max(w, h) / 8
+    Object.assign(tiny, { width: Math.max(Math.round(w / cell), 1), height: Math.max(Math.round(h / cell), 1) })
+    const small = tiny.getContext('2d')
+    small.imageSmoothingQuality = 'high'
+    small.drawImage(clean, x, y, w, h, 0, 0, tiny.width, tiny.height)
+    g.drawImage(tiny, x, y, w, h)
+  }
+  return clean
 }
 
 function draw() {
@@ -46,28 +78,33 @@ function draw() {
   const frame = v.videoWidth / v.videoHeight
   const kind = edit.value.layout
   const focus = edit.value.focus ?? focusPast(edit.value.cam, kind, frame)
+  const look = source(v)
   g.setTransform(k, 0, 0, k, 0, 0)
   g.imageSmoothingQuality = 'high'
   if (kind === 'blur') {
     // Размытие дёшево: рисуем фон крошечным и растягиваем обратно.
     const w = H * frame
-    soft.getContext('2d').drawImage(v, 0, 0, soft.width, soft.height)
+    soft.getContext('2d').drawImage(look, 0, 0, soft.width, soft.height)
     g.drawImage(soft, (W - w) / 2, 0, w, H)
     g.fillStyle = 'rgb(0 0 0 / 0.2)'
     g.fillRect(0, 0, W, H)
   }
   for (const { src, dst } of slots(kind, frame, edit.value.cam, focus)) {
-    g.drawImage(v, src.x * v.videoWidth, src.y * v.videoHeight, src.w * v.videoWidth, src.h * v.videoHeight, dst.x, dst.y, dst.w, dst.h)
+    g.drawImage(look, src.x * v.videoWidth, src.y * v.videoHeight, src.w * v.videoWidth, src.h * v.videoHeight, dst.x, dst.y, dst.w, dst.h)
   }
-  const t = v.currentTime + piece.value.start - props.moment.start
+  const t = time()
   at.value = t
+  shown.value = t + { before: 0, ad: ad.value?.currentTime ?? 0, after: movie.value }[insert.value == null ? 'before' : part]
   subtitles(g, t, kind, frame)
   const spot = edit.value.banner
   const on = bannerOn(t)
+  visible.value = insert.value == null || on
+  if (movie.value && insert.value == null) tune(t)
   if (on) {
     const w = spot.w * W
     const h = (banner.naturalHeight * w) / banner.naturalWidth
-    g.drawImage(banner, spot.x * W, spot.y * H, w, h)
+    const moves = movie.value && ad.value?.readyState > 1 && (insert.value == null || part === 'ad')
+    g.drawImage(moves ? ad.value : banner, spot.x * W, spot.y * H, w, h)
     g.fillStyle = 'rgb(16 20 24 / 0.85)'
     g.fillRect(spot.x * W, spot.y * H + h, w, 34)
     g.fillStyle = '#fff'
@@ -79,8 +116,20 @@ function draw() {
     if (!fits(label)) { while (label && !fits(`${label}…`)) label = label.slice(0, -1); label = `${label.trimEnd()}…` }
     g.fillText(label, spot.x * W + 12, spot.y * H + h + 18)
   }
-  const until = spot && mode.value === 'overlay' ? from.value : 3
-  if (edit.value.hook && t < until) hook(g, spot, on)
+  const until = insert.value != null ? Math.min(3, insert.value - 0.1) : spot && mode.value === 'overlay' ? from.value : 3
+  if (edit.value.hook && t < until) hook(g, insert.value == null ? spot : null, on)
+}
+/** Анимация баннера идёт вместе с роликом: и при просмотре, и когда ползут по линейке. */
+function tune(t) {
+  const a = ad.value
+  if (!a || a.readyState < 1) return
+  const due = t < from.value ? 0 : Math.min((t - from.value) % movie.value, a.duration - 0.05)
+  if (playing.value && t >= from.value) {
+    if (a.paused) { a.currentTime = due; a.play().catch(() => {}) }
+    return
+  }
+  a.pause()
+  if (Math.abs(a.currentTime - due) > 0.05) a.currentTime = due
 }
 const soft = Object.assign(document.createElement('canvas'), { width: 24, height: 14 })
 
@@ -137,26 +186,40 @@ function subtitles(g, t, kind, frame) {
   })
 }
 
+const time = () => video.value.currentTime + piece.value.start - props.moment.start
 function loop() {
   const v = video.value
   if (v && ready.value) {
-    const t = v.currentTime + piece.value.start - props.moment.start
-    if (playing.value && (t >= length.value || v.ended)) seek(0)
+    if (part === 'ad') {
+      if (insert.value == null || !ad.value || ad.value.ended || ad.value.error) resume()
+    } else if (playing.value && insert.value != null && part === 'before' && time() >= insert.value) {
+      part = 'ad'
+      v.pause()
+      if (ad.value) ad.value.currentTime = 0
+      ad.value?.play().catch(resume)
+    } else if (playing.value && (time() >= length.value || v.ended)) seek(0)
     draw()
     emit('time', at.value)
   }
   raf = playing.value ? requestAnimationFrame(loop) : 0
 }
+function resume() {
+  part = 'after'
+  if (playing.value) video.value?.play().catch(() => {})
+}
 function seek(t) {
-  if (video.value && piece.value) video.value.currentTime = Math.max(props.moment.start - piece.value.start + t, 0)
+  if (!video.value || !piece.value) return
+  if (part === 'ad') { ad.value?.pause(); if (playing.value) video.value.play().catch(() => {}) }
+  part = insert.value != null && t > insert.value ? 'after' : 'before'
+  video.value.currentTime = Math.max(props.moment.start - piece.value.start + t, 0)
 }
 async function toggle() {
   const v = video.value
   if (!v || !ready.value) return
-  if (playing.value) { v.pause(); playing.value = false; return }
+  if (playing.value) { v.pause(); ad.value?.pause(); playing.value = false; requestAnimationFrame(draw); return }
   if (at.value < 0 || at.value >= length.value - 0.1) seek(0)
   try {
-    await v.play()
+    await (part === 'ad' && ad.value ? ad.value : v).play()
     playing.value = true
     if (!raf) loop()
   } catch { playing.value = false }
@@ -173,12 +236,15 @@ function picture() {
   if (!props.moment.campaign || !edit.value.banner) return (banner = null)
   banner = new Image()
   banner.onload = draw
-  banner.src = media.banner(props.moment.campaign.id)
+  banner.src = media.banner(props.moment.campaign.id, props.moment.campaign.file)
 }
-watch(() => props.moment.campaign?.id, picture)
+watch(() => [props.moment.campaign?.id, props.moment.campaign?.file].join(), picture)
 // Списком, а не массивом из одной функции: иначе любое обновление данных останавливало бы просмотр.
-watch([() => props.moment.id, () => piece.value?.start], () => { ready.value = false; playing.value = false; at.value = 0 })
-watch(() => [props.moment.edit, props.platform], () => requestAnimationFrame(draw), { deep: true })
+watch([() => props.moment.id, () => piece.value?.start], () => { ready.value = false; playing.value = false; at.value = 0; part = 'before' })
+watch(() => [props.moment.edit, props.platform], () => {
+  if (insert.value == null) part = 'before'
+  requestAnimationFrame(draw)
+}, { deep: true })
 watch(() => [props.moment.start, props.moment.end], () => { if (!playing.value) requestAnimationFrame(draw) })
 onMounted(picture)
 onBeforeUnmount(() => cancelAnimationFrame(raf))
@@ -218,14 +284,16 @@ function drop() {
     <canvas ref="canvas" width="540" height="960" @click="toggle" />
     <video v-if="piece" ref="video" :key="`${moment.id}-${piece.start}`" :src="media.piece(moment.id)" playsinline preload="auto"
            :muted="muted" @loadeddata="loaded" @seeked="draw" />
+    <video v-if="movie" ref="ad" :key="moment.campaign.file" :src="media.ad(moment.campaign.id, moment.campaign.file)" playsinline preload="auto"
+           :muted="muted || insert == null" :loop="insert == null" @loadeddata="draw" @seeked="draw" />
     <p v-if="!piece" class="wait">Кусок записи ещё качается. Решить можно и по описанию.</p>
     <div v-for="(z, i) in zones ?? []" :key="i" class="zone"
          :style="{ left: `${z.x * 100}%`, top: `${z.y * 100}%`, width: `${z.w * 100}%`, height: `${z.h * 100}%` }" />
-    <button v-if="movable && spot" class="grab" :style="{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%`, width: `${spot.w * 100}%`, height: `${(spot.h ?? 0.1) * 100}%` }"
+    <button v-if="movable && spot && visible" class="grab" :style="{ left: `${spot.x * 100}%`, top: `${spot.y * 100}%`, width: `${spot.w * 100}%`, height: `${(spot.h ?? 0.1) * 100}%` }"
             aria-label="Баннер: перетащи или двигай стрелками" @pointerdown="take" @pointermove="drag" @pointerup="drop" @pointercancel="drop" @keydown="nudge" />
     <div class="bar">
       <button class="ctl" :aria-label="playing ? 'Пауза' : 'Смотреть'" :disabled="!ready" @click="toggle"><Icon :name="playing ? 'pause' : 'play'" /></button>
-      <span class="tab small">{{ Math.max(at, 0).toFixed(0) }} / {{ length.toFixed(0) }} с</span>
+      <span class="tab small">{{ Math.max(shown, 0).toFixed(0) }} / {{ total.toFixed(0) }} с</span>
       <button class="ctl" :aria-label="muted ? 'Включить звук' : 'Выключить звук'" @click="muted = !muted"><Icon :name="muted ? 'mute' : 'sound'" /></button>
     </div>
   </div>

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api } from '../api.js'
+import { date } from '../format.js'
 import { attempt, loadSettings, platformName, store, toast } from '../store.js'
 
 const values = computed(() => store.settings.values)
@@ -21,6 +22,15 @@ const levels = [
 function addSlot() {
   if (slot.value) save({ slots: [...values.value.slots, slot.value] })
   slot.value = ''
+}
+/* ---------- разгон нового аккаунта: темп тот же, что в planner.py ---------- */
+const today = () => new Date().toLocaleDateString('sv-SE')
+const warm = (key, on) => save({ fresh: { ...values.value.fresh, [key]: on ? today() : null } })
+function pace(since) {
+  const age = Math.round((Date.parse(today()) - Date.parse(since)) / 864e5)
+  const last = (days) => date(Date.parse(since) / 1000 + days * 86400)
+  if (age < 7) return `Один ролик в день до ${last(7)}, потом неделю по два`
+  return age < 14 ? `Два ролика в день до ${last(14)}, дальше обычный темп` : 'Разгон закончен, темп обычный'
 }
 const platforms = (key, on) => save({ platforms: on ? [...values.value.platforms, key] : values.value.platforms.filter((p) => p !== key) })
 
@@ -81,6 +91,10 @@ onMounted(() => {
           <select :value="values.routes[key]" @change="save({ routes: { ...values.routes, [key]: $event.target.value } })">
             <option v-for="r in store.settings.routes[key]" :key="r" :value="r">{{ store.settings.route_names[r] }}</option>
           </select></label>
+        <div v-if="values.platforms.includes(key)" class="warm">
+          <label class="check"><input type="checkbox" :checked="!!values.fresh[key]" @change="warm(key, $event.target.checked)" /> Аккаунт новый, разгонять постепенно</label>
+          <p v-if="values.fresh[key]" class="small soft">{{ pace(values.fresh[key]) }}.</p>
+        </div>
       </div>
       <div class="field">
         <span id="slots">Часы выхода по времени зрителей</span>
@@ -137,6 +151,8 @@ section { margin-top: 44px; display: grid; gap: 16px; }
 .levels input { margin-top: 2px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .route { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: center; }
+.warm { grid-column: 2; margin-top: -8px; }
+.warm p { padding-left: 30px; }
 .slots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .slots li { display: flex; align-items: center; background: var(--paper); padding-left: 14px; }
 .slots .num { font-size: 1.35rem; }
@@ -151,5 +167,8 @@ section { margin-top: 44px; display: grid; gap: 16px; }
 summary { cursor: pointer; min-height: 32px; text-decoration: underline; text-underline-offset: 0.2em; }
 details ol { list-style: decimal; padding-left: 22px; margin-top: 4px; overflow-wrap: anywhere; }
 .broken li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-@media (max-width: 560px) { .pair, .route { grid-template-columns: 1fr; gap: 10px; } }
+@media (max-width: 560px) {
+  .pair, .route { grid-template-columns: 1fr; gap: 10px; }
+  .warm { grid-column: 1; margin: 0; }
+}
 </style>

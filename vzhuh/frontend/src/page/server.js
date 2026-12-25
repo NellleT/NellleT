@@ -1,7 +1,7 @@
 /* Витрина без сервера: ответы считаются прямо в браузере по тем же правилам, что в backend/vzhuh
    (campaigns.py, captions.py, planner.py, service.py). scripts/page-data.mjs при выгрузке данных
    сверяет их с ответами настоящего сервера. */
-import { H, W } from '../layout.js'
+import { focusPast, insertWindow, placeBanner, placeInsert, withLabel } from '../layout.js'
 import { payout, toRub } from '../money.js'
 
 const DAY = 86400
@@ -29,6 +29,9 @@ function moscow(day, slot, zone) {
   return guess - (there - guess)
 }
 
+const kinds = (spot) => Object.values(spot?.modes ?? {})
+const seconds = (t) => String(Math.round(t * 100) / 100)
+
 /**
  * raw - выгрузка настоящего демо-сервера.
  * kept - правки прошлой вкладки, если страница обновилась сама.
@@ -55,19 +58,21 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     const long = m.end - m.start
     const out = []
     const add = (level, code, text) => out.push({ level, code, text })
+    const extra = offer && m.edit.banner?.modes?.[key] === 'insert' ? offer.banner_seconds : 0
     const rights = {
       allowed: ['ok', 'Стример разрешил нарезки'], campaign: ['ok', 'Нарезки разрешены условиями кампании'],
       asked: ['warn', 'Ждём ответа стримера'], forbidden: ['stop', 'Стример запретил нарезки'],
     }[rightsOf(channelOf(m), offer)] ?? ['warn', 'Разрешения на нарезку нет: могут прислать страйк']
     add(rights[0], 'rights', rights[1])
-    if (long > place.max) add('stop', 'too_long', `${place.name}: максимум ${place.max} с`)
+    if (long + extra > place.max) add('stop', 'too_long', `${place.name}: максимум ${place.max} с`)
     if (!offer) add('ok', 'no_banner', 'Без баннера: ролик на рост канала')
     else {
       const { rules } = offer
       if (db.settings.risky[offer.category]) add('warn', 'risky', db.settings.risky[offer.category])
       if (!rules.rates.some((r) => r.platform === key)) add('stop', 'platform', `Кампания не платит за ${place.name}`)
       if (rules.min_duration && long < rules.min_duration) add('stop', 'too_short', `Нужно от ${rules.min_duration} с, сейчас ${Math.round(long)} с`)
-      banner(m.edit.banner, rules, key, add)
+      banner(m.edit.banner, rules, key, add, long, extra)
+      if (rules.cover_ads && !m.edit.cover) add('warn', 'stream_ads', 'Стример просит замазать рекламу на экране. Отметь её в «Кадре» или нажми «Рекламы нет»')
       if (out.every((c) => c.level === 'ok')) add('ok', 'rules', 'Условия кампании выполнены')
     }
     const twin = db.moments.some((o) => o.id !== m.id && o.stream_id === m.stream_id
@@ -77,15 +82,24 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     if (m.reasons.length && m.reasons.every((r) => r.kind === 'voice')) add('warn', 'loud_only', 'Найдено только по громкости, реакции зрителей не видно')
     return out
   }
-  function banner(spot, rules, key, add) {
+  function banner(spot, rules, key, add, long, extra) {
     const need = rules.banner ?? {}
-    if (!spot) return need.whole_clip && add('stop', 'banner_missing', 'Кампании нужен баннер, а его нет')
+    if (!spot) return (need.whole_clip || need.insert) && add('stop', 'banner_missing', 'Кампании нужен баннер, а его нет')
     const mode = spot.modes?.[key] ?? 'overlay'
-    if (need.whole_clip && mode === 'card') add('stop', 'banner_short', 'Кампания требует баннер почти весь ролик, а стоит заставка')
+    if (need.insert) inserted(need.insert, mode, spot, add, long, extra)
+    if (need.whole_clip && mode !== 'overlay') add('stop', 'banner_short', `Кампания требует баннер почти весь ролик, а стоит ${mode === 'card' ? 'заставка' : 'вставка'}`)
     if (need.whole_clip && mode === 'overlay' && need.from != null && spot.from > need.from) add('stop', 'banner_late', `Баннер должен появиться не позже ${need.from}-й секунды`)
-    if (key !== 'youtube' || mode !== 'overlay') return
-    if (rules.accepted?.includes('youtube_overlay')) add('ok', 'youtube_overlay', 'Риск постоянного баннера на YouTube принят')
-    else add('warn', 'youtube_overlay', 'YouTube прямо разрешает только заставку спонсора до 5 с и плашку в последние 30 с. Постоянный баннер на твой риск')
+    if (need.width && spot.w < need.width - 0.005) add('stop', 'banner_narrow', `Баннер должен занимать от ${Math.round(need.width * 100)}% ширины, сейчас ${Math.round(spot.w * 100)}%`)
+    if (key !== 'youtube' || mode === 'card') return
+    const what = mode === 'insert' ? 'Вставка' : 'Постоянный баннер'
+    if (rules.accepted?.includes('youtube_overlay')) add('ok', 'youtube_overlay', `Риск на YouTube принят: ${what.toLowerCase()}`)
+    else add('warn', 'youtube_overlay', `YouTube прямо разрешает только заставку спонсора до 5 с и плашку в последние 30 с. ${what} на твой риск`)
+  }
+  function inserted(window, mode, spot, add, long, extra) {
+    if (mode !== 'insert') return add('stop', 'insert_missing', 'Кампания платит за вставку в середине, а стоит обычный баннер')
+    if (!extra) return add('stop', 'insert_silent', 'Для вставки нужен видеобаннер, а загружена картинка')
+    const [first, last] = insertWindow(window, long)
+    if (spot.at < first - 1 || spot.at > last + 1) add('stop', 'insert_place', `Вставка должна начаться между ${seconds(first)}-й и ${seconds(last)}-й секундой`)
   }
   const verdict = (list) => ['stop', 'warn'].find((level) => list.some((c) => c.level === level)) ?? 'ok'
 
@@ -96,23 +110,25 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     const { name, url } = channelOf(m)
     const label = offer ? offer.label || 'Реклама' : ''
     const title = (m.edit.title || m.edit.titles?.[0] || 'Момент со стрима').trim()
-    let tags = (m.edit.tags ?? []).slice(0, place.tags).map((t) => `#${t}`)
-    if (label) tags = ['#реклама', ...tags.slice(0, place.tags - 1)]
-    const plain = tags.map((t) => t.slice(1))
+    const { text: first = '', tags: asked = [], title: loud } = offer?.rules.must ?? {}
+    const plain = [...new Set([...(label ? ['реклама'] : []), ...asked, ...(m.edit.tags ?? [])])].slice(0, place.tags)
+    const tags = plain.map((t) => `#${t}`).join(' ')
     if (key === 'youtube') {
-      const body = [title, `Стример: ${name}${url ? ` ${url}` : ''}`, label, offer?.link, tags.join(' ')]
-      return { title: `${cut(title, place.title - 8)} #shorts`, text: body.filter(Boolean).join('\n'), tags: plain }
+      const short = loud ? ['', first, ...asked.map((t) => `#${t}`), '#shorts'].filter((part, i) => part || !i).join(' ') : ' #shorts'
+      const body = [first, title, `Стример: ${name}${url ? ` ${url}` : ''}`, label, offer?.link, tags]
+      return { title: cut(title, place.title - short.length) + short, text: body.filter(Boolean).join('\n'), tags: plain }
     }
-    return { title, text: cut([title, label, tags.join(' ')].filter(Boolean).join('\n'), place.title), tags: plain }
+    return { title, text: cut([first, title, label, tags].filter(Boolean).join('\n'), place.title), tags: plain }
   }
 
   /* ---------- моменты ---------- */
   /** Всё, от чего зависит картинка ролика. Не изменилось - годится ролик, собранный сервером. */
   const spec = (m) => {
-    const { titles, title, tags, author, offered, banner, ...look } = m.edit
-    const { moved, ...spot } = banner ?? {}
+    const { layout, cam, focus = null, hook, subs, beep, words, cover } = m.edit
+    const { x, y, w, h, from, at, modes } = m.edit.banner ?? {}
     const offer = offerOf(m)
-    return JSON.stringify([m.start, m.end, look, spot, m.campaign_id, offer?.label, offer && pictures[offer.id]?.url])
+    const spot = [x, y, w, h, modes, kinds(m.edit.banner).includes('insert') ? at : from]
+    return JSON.stringify([m.start, m.end, layout, cam, focus, hook, subs, beep, words, cover ?? [], spot, m.campaign_id, offer?.label, offer && pictures[offer.id]?.url])
   }
   const original = new Map()
   const render = (m, key) => (original.get(m.id) === spec(m) && raw.clips[`${m.id}-${key}`]) || null
@@ -125,7 +141,7 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     return {
       ...m, versions,
       channel: { ...m.channel, rights: channelOf(m).rights },
-      campaign: offer && { id: offer.id, name: offer.name, category: offer.category, label: offer.label || 'Реклама' },
+      campaign: offer && { id: offer.id, name: offer.name, category: offer.category, label: offer.label || 'Реклама', seconds: offer.banner_seconds, file: pictures[offer.id]?.url ?? '' },
       posts: db.posts.filter((p) => p.moment_id === m.id).map(({ id, platform, status, at, views, url }) => ({ id, platform, status, at, views, url })),
     }
   }
@@ -134,18 +150,26 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     const { edit } = m
     if (edit.layout === 'split' && !edit.cam) edit.layout = 'blur'
     if (!offer?.banner_path) return (edit.banner = null)
-    const spot = edit.banner ?? {}
-    if (!spot.moved) Object.assign(spot, raw.spots[m.piece_of ?? m.id][edit.layout])
-    if (!spot.moved && pictures[offer.id]) Object.assign(spot, fit(spot, pictures[offer.id].aspect))
-    spot.modes ??= { youtube: offer.rules.banner?.whole_clip ? 'overlay' : 'card', tiktok: 'overlay' }
-    spot.from ??= Math.min(offer.rules.banner?.from || 3, 3)
+    const need = offer.rules.banner ?? {}
+    const { width, height } = pictures[offer.id] ?? raw.sizes[offer.id]
+    let spot = edit.banner ?? {}
+    if (!!need.insert !== kinds(spot).includes('insert')) spot = {} // баннер и вставка стоят по-разному, прошлое место не подходит
+    if (need.insert) {
+      if (!spot.moved) Object.assign(spot, placeInsert(withLabel(width, height, 0.9)))
+      const long = m.end - m.start
+      // Прямо перед развязкой: досмотреть хочется сильнее всего.
+      if (!spot.at_set) spot.at = between(m.peak - m.start - 1, ...insertWindow(need.insert, long))
+      spot.at = Math.round(between(spot.at, 0.5, long - 0.5) * 100) / 100
+      return (edit.banner = { ...spot, modes: Object.fromEntries(Object.keys(PLACES).map((p) => [p, 'insert'])), from: 0 })
+    }
+    if (!spot.moved) {
+      const uis = Object.values(db.settings.platforms).map((p) => p.ui)
+      const focus = edit.focus ?? focusPast(edit.cam, edit.layout, 16 / 9)
+      Object.assign(spot, placeBanner(edit.layout, withLabel(width, height, 0.8), uis, { cam: edit.cam, focus, least: need.width || 0 }))
+    }
+    spot.modes ??= { youtube: need.whole_clip ? 'overlay' : 'card', tiktok: 'overlay' }
+    spot.from ??= Math.min(need.from || 3, 3)
     edit.banner = spot
-  }
-  /** Свой баннер других пропорций встаёт туда же, по центру прежнего места. */
-  function fit(spot, aspect) {
-    const h = Math.min((0.8 * W) / aspect, 0.16 * H)
-    const w = h * aspect
-    return { x: (W - w) / 2 / W, y: spot.y + (spot.h - h / H) / 2, w: w / W, h: h / H }
   }
   function borders(m, start, end) {
     if (end - start < 3) refuse('Кусок короче трёх секунд')
@@ -158,11 +182,20 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     if (patch.start != null || patch.end != null) Object.assign(m, borders(m, patch.start ?? m.start, patch.end ?? m.end))
     if (patch.status) m.status = patch.status
     if ('campaign_id' in patch) m.campaign_id = patch.campaign_id
+    if ('cover' in (patch.edit ?? {})) coverOthers(m, patch.edit.cover)
     Object.assign(m.edit, patch.edit)
     if (patch.edit?.tags) m.edit.tags = patch.edit.tags.map((t) => t.toLowerCase().replace(/[^0-9a-zа-яё_]/g, '')).filter(Boolean).slice(0, 8)
     if (patch.edit?.hook != null) m.edit.hook = patch.edit.hook.replace('₽', ' руб.').replace(/[^\p{Script=Cyrillic}\p{Script=Latin}\d\s!-~«»„“”‘’…№—–]/gu, '').replace(/\s+/g, ' ').trim()
     place(m)
     return view(m)
+  }
+  /** Та же реклама висит и на соседних моментах. Уже поставленные в выпуск ролики не трогаем. */
+  function coverOthers(seen, cover) {
+    const before = JSON.stringify(seen.edit.cover ?? null)
+    for (const m of db.moments) {
+      if (m === seen || m.channel.id !== seen.channel.id || db.posts.some((p) => p.moment_id === m.id)) continue
+      if (!m.edit.cover || JSON.stringify(m.edit.cover) === before) m.edit.cover = copy(cover)
+    }
   }
   function words(id) {
     const m = get('moments', id, 'Момент')
@@ -186,12 +219,18 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
   const waiting = (m) => m.status === 'new' || (m.status === 'kept' && !db.posts.some((p) => p.moment_id === m.id))
 
   /* ---------- выпуск ---------- */
+  /** Новый аккаунт: неделю по одному ролику в день, вторую по два. */
+  function dayLimit(platform, day) {
+    const since = conf().fresh?.[platform]
+    const age = since ? (Date.parse(day) - Date.parse(since)) / 864e5 : Infinity
+    return age < 7 ? 1 : age < 14 ? 2 : PLACES[platform].perDay
+  }
   function nextSlot(taken, platform) {
     const { slots, audience_tz: zone } = conf()
     const times = taken.filter((p) => p.platform === platform && p.status !== 'failed').map((p) => p.at)
     for (let i = 0; i < 60; i++) {
       const day = dayIn(now() + i * DAY, zone)
-      if (times.filter((t) => dayIn(t, zone) === day).length >= PLACES[platform].perDay) continue
+      if (times.filter((t) => dayIn(t, zone) === day).length >= dayLimit(platform, day)) continue
       for (const slot of slots.toSorted()) {
         const at = moscow(day, slot, zone)
         if (at >= now() + 300 && times.every((t) => Math.abs(at - t) >= 45 * 60)) return at
@@ -207,18 +246,28 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     m.status = 'kept'
     const post = {
       id: Math.max(0, ...db.posts.map((p) => p.id)) + 1, moment_id: m.id, platform, route: route ?? conf().routes[platform] ?? 'manual',
-      status: 'planned', at: at ?? nextSlot(db.posts, platform), url: null, views: 0, error: null, stream_id: m.stream_id, channel_id: m.channel.id, channel: m.channel.name,
+      status: 'planned', at: at ?? nextSlot(db.posts, platform), url: null, views: 0, claimed: 0, error: null, stream_id: m.stream_id, channel_id: m.channel.id, channel: m.channel.name,
     }
     db.posts.push(post)
     return post
+  }
+  /** Заявка на выплату: до какого дня её ждут и пора ли подавать. */
+  function claim(rules, p, pay) {
+    const { days, url } = rules.claim ?? {}
+    if (!days && !url) return null
+    const reached = p.status === 'live' && ['earned', 'capped'].includes(pay.state)
+    return { by: days ? p.at + days * DAY : null, url: url || '', done: !!p.claimed, due: reached && !p.claimed }
   }
   function posts() {
     return db.posts.toSorted((a, b) => a.at - b.at).map((p) => {
       const m = db.moments.find((o) => o.id === p.moment_id)
       const offer = m ? offerOf(m) : p.campaign_id && get('campaigns', p.campaign_id, 'Кампания')
+      const pay = offer ? payout(offer.rules, p.platform, p.views) : null
+      const due = offer ? claim(offer.rules, p, pay) : null
+      if (due?.by && due.by < now() && pay.state === 'below') Object.assign(pay, { state: 'late', expected: 0 }) // порога нет, а заявку уже не примут
       return {
         ...p, title: m ? m.edit.title : p.title, campaign: offer?.name ?? null, frame: !!m, render: m ? render(m, p.platform) : null,
-        payout: offer ? payout(offer.rules, p.platform, p.views) : null,
+        payout: pay, claim: due,
         ...(m && p.status !== 'live' && { text: compose(m, p.platform).text }),
       }
     })
@@ -232,6 +281,7 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     }
     if (patch.at != null) Object.assign(p, { at: Math.trunc(patch.at), status: 'planned', error: null })
     if (patch.route) p.route = patch.route
+    if (patch.claimed != null) p.claimed = Number(patch.claimed)
     if (patch.live) Object.assign(p, { status: 'live', error: null, at: Math.min(p.at, now()) })
     return p
   }
@@ -259,11 +309,13 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
       if (pay.state === 'below') near.push({ id: p.id, title: p.title, platform: p.platform, views: p.views, left: pay.left, rub: Math.round(wait) })
     }
     const [campaigns, channels] = tables.map((t) => [...t.values()].toSorted((a, b) => b.rub - a.rub).map((r) => ({ ...r, rub: Math.round(r.rub), waiting: Math.round(r.waiting) })))
+    const unclaimed = done.filter((p) => p.claim?.due)
     const last = Math.max(0, ...weeks.keys())
     return {
       rub: sum(campaigns, 'rub'), waiting: sum(campaigns, 'waiting'), views: sum(done, 'views'), posts: done.length, campaigns, channels,
       weeks: weeks.size ? Array.from({ length: 8 }, (_, i) => last - 7 + i).map((w) => ({ at: (w * 7 - 3) * DAY, rub: Math.round(weeks.get(w) ?? 0) })) : [],
       near: near.toSorted((a, b) => a.left - b.left).slice(0, 6), hours: hours(done),
+      claims: { posts: unclaimed.length, rub: Math.round(unclaimed.reduce((n, p) => n + toRub(p.payout.amount, p.payout.currency, usd), 0)) },
     }
   }
   function hours(done) {
@@ -288,23 +340,52 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
   }
   function saveCampaign(id, data) {
     if ('name' in data && !data.name.trim()) refuse('Дай кампании название')
-    if (data.rules && !(data.rules.rates?.length && data.rules.rates.every((r) => r.amount > 0 && r.per > 0))) refuse('Ставка должна быть больше нуля')
-    if (data.link && !data.link.startsWith('https://')) refuse('Ссылка должна начинаться с https://')
-    if (!id) db.campaigns.push({ id: Math.max(0, ...db.campaigns.map((c) => c.id)) + 1, active: 1, banner_path: null, note: '', label: '', link: '' })
+    const { channel, ...fields } = data
+    if (fields.rules) fields.rules = cleanRules(fields.rules)
+    if (fields.link && !fields.link.startsWith('https://')) refuse('Ссылка должна начинаться с https://')
+    if (!id) db.campaigns.push({ id: Math.max(0, ...db.campaigns.map((c) => c.id)) + 1, active: 1, banner_path: null, banner_seconds: 0, note: '', label: '', link: '' })
     const row = id ? get('campaigns', id, 'Кампания') : db.campaigns.at(-1)
-    Object.assign(row, data)
+    Object.assign(row, fields)
+    if (!id && channel) watch(channel, row) // стример сам платит за нарезки: сразу следим за его эфирами
     db.moments.filter((m) => m.campaign_id === row.id).forEach(place)
     return row
+  }
+  function cleanRules(rules) {
+    const rates = (rules.rates ?? []).map((r) => {
+      if (!r.steps) return r.amount > 0 && r.per > 0 ? r : refuse('Ставка должна быть больше нуля')
+      const steps = r.steps.toSorted((a, b) => a.views - b.views)
+      if (new Set(steps.map((s) => s.views)).size < steps.length || steps.some((s) => !(s.views > 0 && s.amount > 0))) refuse('У каждой ступени должны быть свои просмотры и сумма больше нуля')
+      return { ...r, steps }
+    })
+    if (!rates.length) refuse('Добавь хотя бы одну ставку')
+    if (rules.claim?.url && !rules.claim.url.startsWith('https://')) refuse('Ссылка на заявку должна начинаться с https://')
+    const must = rules.must && { ...rules.must, tags: (rules.must.tags ?? []).map((t) => t.toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '')).filter(Boolean).slice(0, 3) }
+    return { ...rules, rates, ...(must && { must }), ...(rates.every((r) => r.steps) && { min_views: Math.min(...rates.map((r) => r.steps[0].views)) }) }
   }
   async function setBanner(id, form) {
     const row = get('campaigns', id, 'Кампания')
     const file = form.get('image')
-    const size = await createImageBitmap(file).catch(() => refuse('Это не картинка или файл повреждён'))
-    if (size.width < 300 || size.height < 40) refuse(`Баннер слишком мелкий: ${size.width}×${size.height}, нужно хотя бы 300×40`)
-    pictures[row.id] = { url: URL.createObjectURL(file), aspect: size.width / (size.height + (34 * size.width) / (0.8 * W)) } // 34 - полоса «Реклама»
-    row.banner_path = 'витрина'
+    const picture = file.type.startsWith('video/') ? await still(file) : await createImageBitmap(file).catch(() => refuse('Это не картинка или файл повреждён'))
+    const { width, height, seconds: long = 0, poster } = picture
+    if (width < 300 || height < 40) refuse(`Баннер слишком мелкий: ${width}×${height}, нужно хотя бы 300×40`)
+    pictures[row.id] = { url: poster ?? URL.createObjectURL(file), movie: long ? URL.createObjectURL(file) : null, width, height }
+    Object.assign(row, { banner_path: 'витрина', banner_seconds: long })
     db.moments.filter((m) => m.campaign_id === row.id).forEach(place)
     return row
+  }
+  /** Кадр из середины видео: он стоит на месте баннера, пока само видео не играет. */
+  async function still(file) {
+    const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: URL.createObjectURL(file) })
+    const wait = (event) => new Promise((ok, no) => { v.addEventListener(event, ok, { once: true }); v.addEventListener('error', no, { once: true }) })
+    const broken = () => refuse('Браузер не смог открыть это видео. Попробуй mp4 или webm')
+    await wait('loadeddata').catch(broken)
+    if (v.duration > 60) refuse(`Видео идёт ${Math.round(v.duration)} с, а баннер бывает до 60 с`)
+    v.currentTime = v.duration / 2
+    await wait('seeked').catch(broken)
+    const c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight })
+    c.getContext('2d').drawImage(v, 0, 0)
+    const poster = URL.createObjectURL(await new Promise((ok) => c.toBlob(ok)))
+    return { width: c.width, height: c.height, seconds: v.duration, poster }
   }
   function saveChannel(id, patch) {
     const ch = get('channels', id, 'Канал')
@@ -312,10 +393,20 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     if (patch.watch != null) ch.watch = Number(patch.watch)
     return ch
   }
-  function addChannel({ platform, login }) {
+  /** Рублей за 1000 просмотров в среднем по включённым площадкам. */
+  function perThousand({ rates, fee }) {
+    const { platforms, usd_rub: usd } = conf()
+    const one = (key) => {
+      const r = rates.find((x) => x.platform === key)
+      return r ? toRub(r.steps ? r.steps[0].amount / r.steps[0].views : r.amount / r.per, r.currency, usd) * 1000 * (1 - (fee ?? 0)) : 0
+    }
+    return platforms.reduce((n, key) => n + one(key), 0) / platforms.length
+  }
+  function watch({ platform, login, name }, offer = null) {
     const id = `${platform}:${login.toLowerCase()}`
-    if (db.channels.some((c) => c.id === id)) refuse('Этот канал уже на радаре')
-    const row = { id, platform, login, name: login, url: null, rights: 'unknown', rights_now: 'unknown', watch: 1, heat: 0, live: false, viewers: 0, reasons: [], spark: [], rub_per_1000: 0, performance: 0 }
+    const known = db.channels.find((c) => c.id === id)
+    if (known) return Object.assign(known, { watch: 1 })
+    const row = { id, platform, login, name: name || login, url: platform === 'twitch' ? `https://www.twitch.tv/${login.toLowerCase()}` : null, rights: 'unknown', rights_now: offer ? 'campaign' : 'unknown', watch: 1, heat: 0, live: false, viewers: 0, reasons: [], spark: [], rub_per_1000: offer ? perThousand(offer.rules) : 0, campaign: offer?.name ?? null, performance: 0 }
     db.channels.push(row)
     return row
   }
@@ -330,7 +421,7 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     'GET /settings': () => db.settings,
     'PATCH /settings': (_, body) => saveSettings(body),
     'GET /radar': () => ({ ...base.radar, channels: db.channels }),
-    'POST /channels': (_, body) => addChannel(body),
+    'POST /channels': (_, body) => watch(body),
     'PATCH /channels/:id': ([id], body) => saveChannel(id, body),
     'GET /streams': () => streams.map((s) => {
       const mine = db.moments.filter((m) => m.stream_id === s.id)
@@ -355,7 +446,12 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
   }
 
   /* ---------- даты: витрину откроют не в день выгрузки ---------- */
-  if (kept) for (const c of db.campaigns) c.banner_path &&= base.campaigns.find((o) => o.id === c.id)?.banner_path // загруженная картинка обновления не переживает
+  if (kept) { // загруженный баннер обновления страницы не переживает
+    for (const c of db.campaigns) {
+      const { banner_path = null, banner_seconds = 0 } = base.campaigns.find((o) => o.id === c.id) ?? {}
+      Object.assign(c, { banner_path, banner_seconds })
+    }
+  }
   for (const m of base.moments) original.set(m.id, spec(m))
   if (live && !kept) {
     const days = Math.max(Math.floor((now() - raw.at) / DAY), 0) * DAY
@@ -384,6 +480,7 @@ export function create(raw, { kept = null, live = true, now = () => Math.floor(D
     media(kind, id) {
       const m = db.moments.find((o) => o.id === id)
       if (kind === 'banner') return pictures[id]?.url ?? raw.media[`banner-${id}`]
+      if (kind === 'ad') return pictures[id]?.movie ?? raw.media[`ad-${id}`]
       return raw.media[kind === 'clip' ? id : `${kind}-${m?.piece_of ?? id}`]
     },
   }

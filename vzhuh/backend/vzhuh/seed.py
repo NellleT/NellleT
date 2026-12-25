@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import random
 
+from .campaigns import payout
 from .db import now
 from .service import Service
 from .sources import demo
@@ -191,6 +192,7 @@ def fill(service: Service) -> None:
                 "min_duration": 24,
                 "max_age_days": 90,
                 "banner": {"whole_clip": True, "from": 3},
+                "claim": {"days": 30, "url": "https://example.com/lutovoz/zayavka"},
             },
         }
     )
@@ -214,6 +216,52 @@ def fill(service: Service) -> None:
         }
     )
 
+    crew = service.save_campaign(
+        {
+            "name": "Полтора Землекопа, конкурс нарезок",
+            "advertiser": "Полтора Землекопа",
+            "category": "streamer",
+            "label": "Реклама",
+            "note": "Платят один раз за ролик. Просят закрывать рекламу на экране и ставить ник в начало описания.",
+            "rules": {
+                "rates": [
+                    {
+                        "platform": p,
+                        "currency": "RUB",
+                        "steps": [
+                            {"views": 50_000, "amount": 1500},
+                            {"views": 100_000, "amount": 3000},
+                            {"views": 500_000, "amount": 9000},
+                        ],
+                    }
+                    for p in ("youtube", "tiktok")
+                ],
+                "must": {"text": "twitch: poltora_zemlekopa", "tags": ["землекопы"], "title": True},
+                "claim": {"days": 14, "url": "https://example.com/zemlekopy/zayavka"},
+                "cover_ads": True,
+                "channels": ["twitch:poltora_zemlekopa"],
+            },
+        }
+    )
+    insert = service.save_campaign(
+        {
+            "name": "Лутовоз, вставка со звуком",
+            "advertiser": "ООО «Лутовоз» (выдумано)",
+            "category": "market",
+            "label": "Реклама. ООО «Лутовоз» (демо)",
+            "note": "Ролик замирает, один раз играет их видео. Платят больше, но часть зрителей на паузе уйдёт.",
+            "rules": {
+                "rates": [{"platform": "tiktok", "per": 100_000, "amount": 700, "currency": "RUB"}],
+                "min_views": 50_000,
+                "banner": {"insert": [10, 20]},
+                "claim": {"days": 30, "url": "https://example.com/lutovoz/zayavka"},
+            },
+        }
+    )
+    movie = service.config.media / "banners" / "insert.mp4"
+    demo.draw_insert(movie, service.config.ffmpeg)
+    service.set_banner(insert["id"], movie)
+
     good_hours = {12: 0.7, 16: 0.9, 19: 1.35, 21: 1.6}
     for key, titles in PAST.items():
         stream = db.insert(
@@ -228,7 +276,7 @@ def fill(service: Service) -> None:
         )
         pull = {"twitch:kefirych": 1.5, "youtube:tihiy_ded": 1.9}.get(key, 0.8)
         for i, title in enumerate(titles):
-            offer = ded if key == "youtube:tihiy_ded" else shop
+            offer = {"youtube:tihiy_ded": ded, "twitch:poltora_zemlekopa": crew}.get(key, shop)
             moment = db.insert(
                 "moments",
                 stream_id=stream,
@@ -253,9 +301,12 @@ def fill(service: Service) -> None:
                     status="live",
                     at=day * DAY - 3 * HOUR + hour * HOUR + 1200,
                     views=views,
+                    # Старые заявки уже поданы, но только там, где порог набран.
+                    claimed=int(day < at // DAY - 9 and payout(offer["rules"], platform, views)["state"] != "below"),
                     created_at=at - 40 * DAY,
                 )
     # В демо автопилот включён полностью, но берёт понемногу: видно и его работу, и свою.
     service.save_settings({"autopilot": 2, "per_stream": 2})
-    for show in demo.SHOWS.values():
+    # На ленте первым открывается последний добавленный эфир: пусть это будет тот, где уже стоит баннер.
+    for show in reversed(demo.SHOWS.values()):
         service.add_link(f"demo:{show.key}")

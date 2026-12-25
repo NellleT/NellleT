@@ -30,6 +30,7 @@ const tables = computed(() => [['По кампаниям', data.value.campaigns]
       <h1>{{ rub(data.rub) }} заработано</h1>
       <p class="sub">{{ count(data.posts, 'ролик', 'ролика', 'роликов') }}, {{ count(data.views, 'просмотр', 'просмотра', 'просмотров') }}.
         <template v-if="data.waiting">Ещё {{ rub(data.waiting) }} придут, когда ролики доберут до порога.</template></p>
+      <p v-if="data.claims.posts" class="sub">{{ rub(data.claims.rub) }} из заработанного не придут без заявки, это {{ count(data.claims.posts, 'ролик', 'ролика', 'роликов') }}. <a href="#release">Подать</a></p>
       <p v-if="store.state?.demo" class="small soft">Это демо: цифры выдуманы.</p>
 
       <div class="cols">

@@ -40,6 +40,66 @@ export function focusPast(cam, kind, frame) {
     : Math.max(Math.min(0.5, cam.x - w / 2), w / 2)
 }
 
+const overlap = (a, b) => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+  return (Math.max(w, 0) * Math.max(h, 0)) / (a.w * a.h)
+}
+const four = (v) => Math.round(v * 1e4) / 1e4
+
+/** Где на готовом ролике лицо стримера: баннер его не закрывает. */
+function face(kind, cam, frame, focus) {
+  if (!cam) return null
+  const { src: s, dst: d } = slots(kind, frame, cam, focus)[0]
+  if (kind === 'split') return { x: d.x + d.w * 0.2, y: d.y + d.h * 0.08, w: d.w * 0.6, h: d.h * 0.76 }
+  const left = Math.max(cam.x, s.x)
+  const right = Math.min(cam.x + cam.w, s.x + s.w)
+  if (right <= left) return null
+  const [kx, ky] = [d.w / s.w, d.h / s.h]
+  return { x: d.x + (left - s.x) * kx, y: d.y + (cam.y - s.y) * ky, w: (right - left) * kx, h: cam.h * ky }
+}
+
+/** Лучшее место для баннера: не на лице, не под кнопками площадок и не поверх субтитров. */
+export function placeBanner(kind, aspect, uis, { cam = null, focus = 0.5, least = 0, frame = 16 / 9 } = {}) {
+  let w = W * Math.max(0.8, least ? Math.min(least + 0.02, 1) : 0)
+  let h = w / aspect
+  const limit = H * 0.16
+  if (h > limit && (w * limit) / h >= W * least) [w, h] = [(w * limit) / h, limit]
+  const blocked = uis.flatMap(([top, right, bottom, left]) => [
+    { x: 0, y: 0, w: W, h: top }, { x: 0, y: H - bottom, w: W, h: bottom },
+    { x: W - right, y: H * 0.42, w: right, h: H * 0.58 }, { x: 0, y: 0, w: left, h: H },
+  ])
+  const who = face(kind, cam, frame, focus)
+  const subs = { x: 90, y: Math.trunc(subtitlesY(kind, frame)) - 75, w: W - 180, h: 150 }
+  const { dst } = slots(kind, frame, cam, focus)[0]
+  const under = dst.y + dst.h
+  const ys = { split: [under - h / 2, under + 12], blur: [dst.y - h - 28, under + 28], fill: [150, H * 0.62] }[kind !== 'split' || cam ? kind : 'fill']
+  for (let y = 140; y < H - 380 - Math.trunc(h); y += 40) ys.push(y)
+  const x = (W - w) / 2
+  let best = Infinity
+  let at = ys[0]
+  ys.forEach((y, order) => {
+    const box = { x, y, w, h }
+    const cost = blocked.reduce((n, r) => n + overlap(box, r), 0) * 6 + (who ? overlap(box, who) * 5 : 0) + overlap(box, subs) * 3 + order * 0.004
+    if (cost < best) [best, at] = [cost, y]
+  })
+  return { x: four(x / W), y: four(at / H), w: four(w / W), h: four(h / H) }
+}
+
+/** Вставка играет поверх замершего кадра: крупно и посередине. */
+export function placeInsert(aspect) {
+  let w = 0.9
+  let h = (0.9 * W) / aspect / H
+  if (h > 0.62) [w, h] = [Math.min((w * 0.62) / h, 0.9), 0.62]
+  return { x: four((1 - w) / 2), y: four(Math.max(0.46 - h / 2, 0.08)), w: four(w), h: four(h) }
+}
+
+/** Когда рекламодатель разрешает остановить ролик. */
+export const insertWindow = ([first, last], long) => (long < 20 ? [0, Math.max(long - 3, 0)] : [first, Math.min(last, long - 1)])
+
+/** Соотношение сторон баннера вместе с полоской «Реклама» под ним. */
+export const withLabel = (w, h, width) => w / (h + (34 * w) / (W * width))
+
 export const subtitlesY = (kind, frame) =>
   kind === 'blur' ? slots('blur', frame, null)[0].dst.y + slots('blur', frame, null)[0].dst.h + 250 : H * (kind === 'split' ? 0.66 : 0.7)
 

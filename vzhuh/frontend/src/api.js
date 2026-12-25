@@ -36,5 +36,6 @@ export const media = {
   piece: (id) => (impl ? impl.media('piece', id) : `/media/piece/${id}`),
   frame: (id) => (impl ? impl.media('frame', id) : `/media/frame/${id}`),
   clip: (id, save = false) => (impl ? impl.media('clip', id) : `/media/clip/${id}${save ? '?save=true' : ''}`),
+  ad: (id, stamp = '') => (impl ? impl.media('ad', id) : `/media/banner/${id}/video?${stamp}`),
   banner: (id, stamp = '') => (impl ? impl.media('banner', id) : `/media/banner/${id}?${stamp}`),
 }

@@ -5,14 +5,16 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+import secrets
 import shutil
 import time
 from collections.abc import Callable
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import campaigns, captions, highlights, layout, media, overlay, planner, policy, render, speech, trends
+from . import adclip, campaigns, captions, highlights, layout, media, overlay, planner, policy, render, speech, trends
 from . import chat as chat_mod
 from .config import Config
 from .db import Database, now
@@ -39,6 +41,7 @@ DEFAULTS = {
     "routes": {"youtube": "manual", "tiktok": "manual"},
     "slots": ["12:10", "16:40", "19:20", "21:50"],
     "audience_tz": "Europe/Moscow",
+    "fresh": {"youtube": None, "tiktok": None},  # с какого дня разгоняем новый аккаунт
     "subtitles": True,
     "beep": True,
     "usd_rub": 82.05,
@@ -52,6 +55,18 @@ class ServiceError(ValueError):
 
 class NotFound(ServiceError):
     pass
+
+
+#: Сколько чужих плашек можно заклеить на одном кадре.
+MAX_COVERS = 6
+
+
+def _spot(box: dict, least: float, error: str) -> dict:
+    """Рамка на исходном кадре в долях от его сторон."""
+    out = {k: min(max(float(box[k]), 0), 1) for k in "xywh"}
+    if min(out["w"], out["h"]) < least or out["x"] + out["w"] > 1.001 or out["y"] + out["h"] > 1.001:
+        raise ServiceError(error)
+    return out
 
 
 # Человек ещё не решил: свежие моменты и то, что автопилот собрал, но никуда не поставил.
@@ -100,6 +115,11 @@ class Service:
             ZoneInfo(new["audience_tz"])
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ServiceError("Не знаю такого часового пояса") from exc
+        try:
+            fresh = new["fresh"] or {}
+            new["fresh"] = {p: str(date.fromisoformat(fresh[p])) if fresh.get(p) else None for p in policy.PLATFORMS}
+        except (TypeError, ValueError) as exc:
+            raise ServiceError("День начала разгона пиши как 2026-12-25") from exc
         self.db.save_setting("main", new)
         return new
 
@@ -126,6 +146,19 @@ class Service:
         )
         self.db.update("channels", key, name=name, **({"url": url} if url else {}), **more)
         return key
+
+    def watch(self, platform: str, login: str, name: str | None = None) -> str:
+        """Добавляет канал на радар и следит за его эфирами."""
+        roots = {
+            "twitch": "https://www.twitch.tv/",
+            "youtube": "https://www.youtube.com/@",
+            "kick": "https://kick.com/",
+        }
+        if platform not in roots:
+            raise ServiceError("Такую площадку пока не умею")
+        if not re.fullmatch(r"[\w.-]{2,60}", login):
+            raise ServiceError("Проверь имя канала")
+        return self.save_channel(platform, login, name or login, roots[platform] + login, watch=1)
 
     def edit_channel(self, channel_id: str, patch: dict) -> dict:
         self.channel(channel_id)
@@ -323,6 +356,7 @@ class Service:
             "beep": conf["beep"],
             "words": [],
             "banner": None,
+            "cover": look.get("cover"),
             "chat": near[:40],
         }
         return self.db.insert(
@@ -335,7 +369,7 @@ class Service:
             reasons=moment["reasons"],
             quote=moment["quote"],
             status=status,
-            edit=self._place(edit, offer),
+            edit=self._place(edit, offer, moment),
             campaign_id=offer["id"] if offer else None,
             created_at=now(),
         )
@@ -385,26 +419,36 @@ class Service:
             values["campaign_id"] = patch["campaign_id"]
         edit = {**moment["edit"], **self._clean_edit(patch.get("edit") or {})}
         offer = self.campaign(values.get("campaign_id", moment["campaign_id"]))
-        values["edit"] = self._place(edit, offer)
+        values["edit"] = self._place(edit, offer, {**moment, **values})
         self.db.update("moments", moment_id, **values)
-        if "cam" in (patch.get("edit") or {}) or "layout" in (patch.get("edit") or {}):
-            # Вебка у стримера стоит на одном месте: рамку достаточно показать один раз.
-            self.db.update(
-                "channels", ch["id"], look={**(ch["look"] or {}), "cam": edit["cam"], "layout": edit["layout"]}
-            )
+        # Вебка и реклама у стримера стоят на одном месте: рамки достаточно показать один раз.
+        shown = {k: edit[k] for k in ("cam", "layout", "cover") if k in (patch.get("edit") or {})}
+        if shown:
+            self.db.update("channels", ch["id"], look={**(ch["look"] or {}), **shown})
+        if "cover" in shown:
+            self._cover_others(ch["id"], moment, edit["cover"])
         if values.get("start", moment["start"]) != moment["start"] or values.get("end", moment["end"]) != moment["end"]:
             piece = self.db.one("SELECT * FROM pieces WHERE moment_id=?", [moment_id])
             if piece and (values["start"] < piece["start"] or values["end"] > piece["end"]):
                 self.enqueue("prepare", moment_id=moment_id)
         return self.moment(moment_id)
 
+    def _cover_others(self, channel_id: str, seen: dict, cover: list | None) -> None:
+        """Та же реклама висит и на соседних моментах. Уже поставленные в выпуск ролики не трогает."""
+        rows = self.db.all(
+            "SELECT m.id, m.edit FROM moments m JOIN streams s ON s.id=m.stream_id WHERE s.channel_id=? AND m.id!=? "
+            "AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.moment_id=m.id)",
+            [channel_id, seen["id"]],
+        )
+        before = seen["edit"].get("cover")
+        for row in rows:
+            if row["edit"].get("cover") in (None, before):
+                self.db.update("moments", row["id"], edit={**row["edit"], "cover": cover})
+
     @staticmethod
     def _clean_edit(edit: dict) -> dict:
-        out = {
-            k: v
-            for k, v in edit.items()
-            if k in ("layout", "cam", "focus", "hook", "title", "tags", "subs", "beep", "banner", "words")
-        }
+        keys = ("layout", "cam", "cover", "focus", "hook", "title", "tags", "subs", "beep", "banner", "words")
+        out = {k: v for k, v in edit.items() if k in keys}
         if out.get("layout", "blur") not in layout.LAYOUTS:
             raise ServiceError("Неизвестная раскладка")
         for text, limit in (("hook", 80), ("title", 150)):
@@ -415,10 +459,11 @@ class Service:
         if "tags" in out:
             out["tags"] = [t for t in (captions.TAG.sub("", str(t).lower()) for t in out["tags"]) if t][:8]
         if out.get("cam"):
-            box = {k: min(max(float(out["cam"][k]), 0), 1) for k in "xywh"}
-            if box["w"] < 0.04 or box["h"] < 0.04 or box["x"] + box["w"] > 1.001 or box["y"] + box["h"] > 1.001:
-                raise ServiceError("Рамка вебки выходит за кадр или слишком мала")
-            out["cam"] = box
+            out["cam"] = _spot(out["cam"], 0.04, "Рамка вебки выходит за кадр или слишком мала")
+        if out.get("cover"):
+            if len(out["cover"]) > MAX_COVERS:
+                raise ServiceError(f"Больше {MAX_COVERS} пятен на кадр не ставлю")
+            out["cover"] = [_spot(c, 0.02, "Пятно выходит за кадр или слишком мало") for c in out["cover"]]
         if out.get("focus") is not None and "focus" in out:
             out["focus"] = min(max(float(out["focus"]), 0), 1)
         if out.get("banner"):
@@ -431,8 +476,11 @@ class Service:
                 "y": min(max(float(spot["y"]), 0), 0.95),
                 "from": min(max(float(spot.get("from", render.HOOK_SECONDS)), 0), 10),
                 "moved": bool(spot.get("moved")),
+                "at": min(max(float(spot.get("at") or 0), 0), 180),
+                "at_set": bool(spot.get("at_set")),
                 "modes": {
-                    p: "card" if (spot.get("modes") or {}).get(p) == "card" else "overlay" for p in policy.PLATFORMS
+                    p: mode if (mode := (spot.get("modes") or {}).get(p)) in ("card", "insert") else "overlay"
+                    for p in policy.PLATFORMS
                 },
             }
         if "words" in out:
@@ -442,37 +490,52 @@ class Service:
             ]
         return out
 
-    def _place(self, edit: dict, offer: dict | None) -> dict:
+    def _place(self, edit: dict, offer: dict | None, moment: dict) -> dict:
         """Ставит баннер сам, пока человек не подвинул его руками."""
         cam = Rect(**edit["cam"]) if edit.get("cam") else None
         if edit["layout"] == "split" and not cam:
             edit["layout"] = "blur"
-        spot = edit.get("banner") or {}
-        if offer and offer["banner_path"]:
-            if not spot.get("moved"):
-                aspect = self._banner_aspect(offer)
-                focus = edit.get("focus") if edit.get("focus") is not None else 0.5
-                spot = {
-                    **spot,
-                    **layout.place_banner(edit["layout"], aspect, list(policy.PLATFORMS), cam=cam, focus=focus),
-                }
-            whole = (offer["rules"].get("banner") or {}).get("whole_clip")
-            spot.setdefault("modes", {"youtube": "overlay" if whole else "card", "tiktok": "overlay"})
-            spot.setdefault(
-                "from",
-                min((offer["rules"].get("banner") or {}).get("from") or render.HOOK_SECONDS, render.HOOK_SECONDS),
-            )
-            edit["banner"] = spot
-        else:
+        if not offer or not offer["banner_path"]:
             edit["banner"] = None
+            return edit
+        spot, need = edit.get("banner") or {}, offer["rules"].get("banner") or {}
+        window = need.get("insert")
+        if bool(window) != ("insert" in (spot.get("modes") or {}).values()):
+            spot = {}  # баннер и вставка стоят по-разному, прошлое место не подходит
+        if window:
+            if not spot.get("moved"):
+                spot = {**spot, **layout.place_insert(self._banner_aspect(offer, 0.9))}
+            length = moment["end"] - moment["start"]
+            if not spot.get("at_set"):
+                # Прямо перед развязкой: досмотреть хочется сильнее всего.
+                first, last = campaigns.insert_window(window, length)
+                spot["at"] = min(max(moment["peak"] - moment["start"] - 1, first), last)
+            spot["at"] = round(min(max(spot["at"], 0.5), length - 0.5), 2)
+            edit["banner"] = {**spot, "modes": dict.fromkeys(policy.PLATFORMS, "insert"), "from": 0}
+            return edit
+        if not spot.get("moved"):
+            focus = edit["focus"] if edit.get("focus") is not None else layout.focus_past(cam, edit["layout"], 16 / 9)
+            place = layout.place_banner(
+                edit["layout"],
+                self._banner_aspect(offer, 0.8),
+                list(policy.PLATFORMS),
+                cam=cam,
+                focus=focus,
+                least=need.get("width") or 0,
+            )
+            spot = {**spot, **place}
+        spot.setdefault("modes", {"youtube": "overlay" if need.get("whole_clip") else "card", "tiktok": "overlay"})
+        spot.setdefault("from", min(need.get("from") or render.HOOK_SECONDS, render.HOOK_SECONDS))
+        edit["banner"] = spot
         return edit
 
     @staticmethod
-    def _banner_aspect(offer: dict) -> float:
+    def _banner_aspect(offer: dict, width: float) -> float:
+        """Соотношение сторон баннера вместе с полоской пометки под ним."""
         from PIL import Image
 
         with Image.open(offer["banner_path"]) as img:
-            return img.width / (img.height + 34 * img.width / (policy.WIDTH * 0.8))
+            return img.width / (img.height + overlay.BAR * img.width / (policy.WIDTH * width))
 
     def prepare(self, moment_id: int, report: Report = quiet) -> None:
         """Качает кусок видео под момент, снимает кадр и расшифровывает речь."""
@@ -561,9 +624,12 @@ class Service:
     def _spec(self, moment: dict, offer: dict | None, platform: str) -> str:
         edit = moment["edit"]
         used = {k: edit.get(k) for k in ("layout", "cam", "focus", "hook", "subs", "beep")}
-        spot = dict(edit.get("banner") or {})
-        mode = (spot.pop("modes", None) or {}).get(platform, "overlay")
-        spot.pop("moved", None)  # кто поставил баннер, на картинку не влияет
+        used["cover"] = edit.get("cover") or []
+        spot = edit.get("banner") or {}
+        mode = (spot.get("modes") or {}).get(platform, "overlay")
+        # Кто и как поставил баннер, на картинку не влияет: важно только место и время показа.
+        when = {"overlay": ["from"], "insert": ["at"]}.get(mode, [])
+        spot = spot and [mode, *(spot.get(k) for k in ("x", "y", "w", "h", *when))]
         words = (
             edit.get("words") if edit.get("subs") else [w for w in edit.get("words") or [] if speech.is_swear(w["w"])]
         )
@@ -578,7 +644,7 @@ class Service:
             edit=used,
             words=words,
             # Площадки отличаются только показом баннера и верхним полем. Совпали - файл подойдёт обеим.
-            banner=spot and [spot, mode],
+            banner=spot,
             top=policy.PLATFORMS[platform].ui[0],
             campaign=offer and offer["id"],
             stamp=stamp,
@@ -629,7 +695,11 @@ class Service:
             banner_box=spot or None,
             banner_mode=(spot.get("modes") or {}).get(platform, "overlay"),
             banner_from=float(spot.get("from", render.HOOK_SECONDS)),
+            banner_video=Path(offer["banner_video"]) if offer and spot and offer["banner_video"] else None,
+            insert_at=float(spot.get("at") or 0),
+            insert_seconds=float(offer["banner_seconds"]) if offer else 0,
             label=self._label(offer) if offer else "",
+            cover=[Rect(**c) for c in edit.get("cover") or []],
         )
         out = self._folder(stream["id"]) / f"clip-{moment_id}-{platform}-{spec}.mp4"
         twin = self.db.one("SELECT * FROM renders WHERE moment_id=? AND spec=?", [moment_id, spec])
@@ -683,6 +753,7 @@ class Service:
 
     def checks(self, moment: dict, stream: dict, ch: dict, offer: dict | None, platform: str) -> list[campaigns.Check]:
         spot = moment["edit"].get("banner")
+        mode = ((spot or {}).get("modes") or {}).get(platform, "overlay")
         out = campaigns.check(
             offer,
             campaigns.ClipFacts(
@@ -691,8 +762,12 @@ class Service:
                 created_at=stream["started_at"] or stream["created_at"],
                 rights=self._rights(ch, offer),
                 banner=bool(spot),
-                banner_mode=((spot or {}).get("modes") or {}).get(platform, "overlay"),
+                banner_mode=mode,
                 banner_from=float((spot or {}).get("from", 0)),
+                banner_width=float((spot or {}).get("w", 1)),
+                insert_at=float((spot or {}).get("at") or 0),
+                insert_seconds=float(offer["banner_seconds"]) if offer and mode == "insert" else 0,
+                ads_seen=moment["edit"].get("cover") is not None,
             ),
         )
         twin = self.db.one(
@@ -728,7 +803,13 @@ class Service:
             **moment,
             "channel": {k: ch[k] for k in ("id", "name", "platform", "rights", "url")},
             "stream": {k: stream[k] for k in ("id", "title", "game", "duration", "started_at", "source")},
-            "campaign": {**{k: offer[k] for k in ("id", "name", "category")}, "label": self._label(offer)}
+            "campaign": {
+                **{k: offer[k] for k in ("id", "name", "category")},
+                "label": self._label(offer),
+                "seconds": offer["banner_seconds"],
+                # У каждой загрузки своё имя файла: по нему страница узнаёт, что баннер заменили.
+                "file": Path(offer["banner_path"]).stem if offer["banner_path"] else "",
+            }
             if offer
             else None,
             "piece": piece,
@@ -795,7 +876,10 @@ class Service:
         if fields.get("category", "brand") not in campaigns.CATEGORIES:
             raise ServiceError("Неизвестный тип кампании")
         if "rules" in fields:
-            fields["rules"] = self._clean_rules(fields["rules"])
+            try:
+                fields["rules"] = campaigns.clean(fields["rules"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ServiceError(str(exc) if isinstance(exc, campaigns.RulesError) else "Проверь условия") from exc
         if fields.get("link") and not str(fields["link"]).startswith("https://"):
             raise ServiceError("Ссылка должна начинаться с https://")
         if "active" in fields:
@@ -805,53 +889,47 @@ class Service:
             self.db.update("campaigns", campaign_id, **fields)
         else:
             campaign_id = self.db.insert("campaigns", created_at=now(), **fields)
+            if payer := data.get("channel"):
+                # Стример сам платит за нарезки: сразу следим за его эфирами.
+                key = self.watch(payer["platform"], payer["login"], payer.get("name"))
+                log.info("campaign %s: watching %s", campaign_id, key)
         self._replace_banners(campaign_id)
         return self._need("campaigns", campaign_id, "Кампания")
 
-    @staticmethod
-    def _clean_rules(rules: dict) -> dict:
-        rates = []
-        for r in rules.get("rates") or []:
-            amount, per = float(r["amount"]), int(r["per"])
-            if r["platform"] not in policy.PLATFORMS or r["currency"] not in ("RUB", "USD", "USDT"):
-                raise ServiceError("Проверь площадку и валюту ставки")
-            if amount <= 0 or per <= 0:
-                raise ServiceError("Ставка должна быть больше нуля")
-            rates.append(
-                {
-                    "platform": r["platform"],
-                    "amount": amount,
-                    "per": per,
-                    "currency": r["currency"],
-                    **({"from_views": int(r["from_views"])} if r.get("from_views") else {}),
-                }
-            )
-        if not rates:
-            raise ServiceError("Добавь хотя бы одну ставку")
-        out: dict = {"rates": rates}
-        for key in ("min_views", "min_duration", "max_age_days", "cap_per_clip"):
-            out[key] = max(float(rules.get(key) or 0), 0)
-        out["fee"] = min(max(float(rules.get("fee") or 0), 0), 0.9)
-        need = rules.get("banner") or {}
-        out["banner"] = (
-            {"whole_clip": True, "from": max(float(need.get("from") or 0), 0)} if need.get("whole_clip") else {}
-        )
-        out["channels"] = [str(c) for c in rules.get("channels") or []]
-        out["accepted"] = [c for c in rules.get("accepted") or [] if c == "youtube_overlay"]
-        return out
-
     def set_banner(self, campaign_id: int, upload: Path) -> dict:
-        self._need("campaigns", campaign_id, "Кампания")
-        out = self.config.media / "banners" / f"banner-{int(campaign_id)}.png"
-        overlay.accept_banner(upload, out)
-        self.db.update("campaigns", campaign_id, banner_path=str(out))
+        """Картинка или видео. У каждой загрузки свои имена файлов: старые может держать открытыми браузер."""
+        old = self._need("campaigns", campaign_id, "Кампания")
+        folder = self.config.media / "banners"
+        name = f"banner-{int(campaign_id)}-{secrets.token_hex(4)}"
+        picture, movie = folder / f"{name}.png", folder / f"{name}.mov"
+        seconds = 0.0
+        if overlay.is_picture(upload):
+            overlay.accept_banner(upload, picture)
+        else:
+            preview = movie.with_suffix(".webm")
+            made = adclip.accept(
+                upload, movie, picture, preview, ffmpeg=self.config.ffmpeg, ffprobe=self.config.ffprobe
+            )
+            seconds = made.seconds
+        self.db.update(
+            "campaigns",
+            campaign_id,
+            banner_path=str(picture),
+            banner_video=str(movie) if seconds else None,
+            banner_seconds=seconds,
+        )
+        if old["banner_path"]:
+            for suffix in (".png", ".mov", ".webm"):
+                with contextlib.suppress(OSError):
+                    Path(old["banner_path"]).with_suffix(suffix).unlink(missing_ok=True)
         self._replace_banners(campaign_id)
         return self._need("campaigns", campaign_id, "Кампания")
 
     def _replace_banners(self, campaign_id: int) -> None:
         offer = self.campaign(campaign_id)
-        for row in self.db.all("SELECT id, edit FROM moments WHERE campaign_id=?", [campaign_id]):
-            self.db.update("moments", row["id"], edit=self._place(row["edit"], offer))
+        for row in self.db.all("SELECT id, peak, start, end, edit FROM moments WHERE campaign_id=?", [campaign_id]):
+            if "layout" in row["edit"]:
+                self.db.update("moments", row["id"], edit=self._place(row["edit"], offer, row))
 
     # ---------- выпуск ----------
 
@@ -875,6 +953,7 @@ class Service:
                 conf["slots"],
                 conf["audience_tz"],
                 now(),
+                conf["fresh"].get(platform),
             )
         self.db.update("moments", moment_id, status="kept")
         post = self.db.insert(
@@ -947,6 +1026,8 @@ class Service:
             values["route"] = patch["route"]
         if patch.get("live"):
             values |= {"status": "live", "error": None, "at": min(post["at"], now())}
+        if patch.get("claimed") is not None:
+            values["claimed"] = int(bool(patch["claimed"]))
         self.db.update("posts", post_id, **values)
         return self._need("posts", post_id, "Выпуск")
 
@@ -971,6 +1052,9 @@ class Service:
             row["campaign"] = offer["name"] if offer else None
             row["frame"] = (self._folder(row["stream_id"]) / f"frame-{row['moment_id']}.jpg").is_file()
             row["payout"] = campaigns.payout(offer["rules"], row["platform"], row["views"]) if offer else None
+            row["claim"] = campaigns.claim(offer["rules"], row) if offer else None
+            if offer and campaigns.too_late(row["claim"], row["payout"], now()):
+                row["payout"] |= {"state": "late", "expected": 0}
             address = row.pop("channel_url")
             if row["status"] != "live":
                 row["text"] = self._text(edit, row["platform"], row["channel"], address, offer)["text"]
@@ -984,6 +1068,7 @@ class Service:
             url=url,
             label=self._label(offer) if offer else "",
             link=offer["link"] if offer else "",
+            must=offer["rules"].get("must") if offer else None,
         )
 
     # ---------- деньги ----------
@@ -1018,6 +1103,7 @@ class Service:
                         "rub": round(wait),
                     }
                 )
+        unclaimed = [p for p in posts if p["claim"] and p["claim"]["due"]]
         last = max(weeks, default=0)
         order = sorted(by_offer.values(), key=lambda r: -r["rub"]), sorted(by_channel.values(), key=lambda r: -r["rub"])
         for row in (*order[0], *order[1]):
@@ -1035,6 +1121,10 @@ class Service:
             if weeks
             else [],
             "near": sorted(near, key=lambda r: r["left"])[:6],
+            "claims": {
+                "posts": len(unclaimed),
+                "rub": round(sum(p["payout"]["amount"] * fx[p["payout"]["currency"]] for p in unclaimed)),
+            },
             "hours": planner.best_hours(posts, self.settings()["audience_tz"]),
         }
 

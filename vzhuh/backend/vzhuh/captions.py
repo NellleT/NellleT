@@ -182,22 +182,34 @@ def _accept(raw: dict, facts: Facts) -> Captions:
     )
 
 
-def compose(edit: dict, platform: str, *, name: str, url: str = "", label: str = "", link: str = "") -> dict:
-    """Готовый текст под площадку. Пометку о рекламе ставит код, а не человек и не модель."""
+def compose(
+    edit: dict,
+    platform: str,
+    *,
+    name: str,
+    url: str = "",
+    label: str = "",
+    link: str = "",
+    must: dict | None = None,
+) -> dict:
+    """Готовый текст под площадку. Пометку о рекламе и то, без чего кампания не заплатит, ставит код."""
     place = policy.PLATFORMS[platform]
+    must = must or {}
     title = (edit.get("title") or (edit.get("titles") or ["Момент со стрима"])[0]).strip()
-    chosen = [f"#{t}" for t in (edit.get("tags") or [])[: place.hashtags]]
-    if label:
-        chosen = ["#реклама", *chosen[: place.hashtags - 1]]
+    asked, first = must.get("tags") or [], must.get("text") or ""
+    chosen = [f"#{t}" for t in _unique([*(["реклама"] if label else []), *asked, *(edit.get("tags") or [])])]
+    chosen = chosen[: place.hashtags]
     if platform == "youtube":
         short = " #shorts"
-        body = [title, f"Стример: {name}{' ' + url if url else ''}", label, link, " ".join(chosen)]
+        if must.get("title"):
+            short = "".join(f" {part}" for part in [first, *(f"#{t}" for t in asked), "#shorts"] if part)
+        body = [first, title, f"Стример: {name}{' ' + url if url else ''}", label, link, " ".join(chosen)]
         return {
             "title": _cut(title, place.title_limit - len(short)) + short,
             "text": "\n".join(filter(None, body)),
             "tags": [t[1:] for t in chosen],
         }
-    body = [title, label, " ".join(chosen)]
+    body = [first, title, label, " ".join(chosen)]
     return {
         "title": title,
         "text": _cut("\n".join(filter(None, body)), place.title_limit),

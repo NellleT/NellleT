@@ -13,11 +13,13 @@ const editing = ref(null) // id кампании или 'new'
 const draft = ref(null)
 const views = ref(100000)
 const stamp = ref(Date.now())
+const sending = ref(null) // видео принимается несколько секунд
 const conf = store.settings
 const usd = conf.values.usd_rub
 
 const load = async () => (rows.value = (await attempt(() => api.get('/campaigns'))) ?? rows.value ?? [])
-onMounted(async () => { load(); channels.value = (await api.get('/radar').catch(() => null))?.channels ?? [] })
+const people = async () => (channels.value = (await api.get('/radar').catch(() => null))?.channels ?? channels.value)
+onMounted(() => { load(); people() })
 
 // Ползунок логарифмический: разница между 5 и 50 тысячами важнее, чем между 1 и 2 миллионами.
 const slide = computed({ get: () => Math.log10(views.value) * 100, set: (v) => (views.value = Number((10 ** (v / 100)).toPrecision(2))) })
@@ -26,15 +28,32 @@ const compared = computed(() => (rows.value ?? []).filter((c) => c.active).map((
 })).toSorted((a, b) => Math.max(...b.sums.map((s) => s.sum)) - Math.max(...a.sums.map((s) => s.sum))))
 const top = computed(() => Math.max(...compared.value.flatMap((c) => c.sums.map((s) => s.sum)), 1))
 
+/** Сколько платят. Одинаковые ступени на двух площадках называем один раз. */
+function pays(rates) {
+  const plain = rates.filter((r) => !r.steps).map((r) => `${money(r.amount, r.currency)} за ${number(r.per)} просмотров в ${platformName(r.platform)}${r.from_views ? ` после ${short(r.from_views)}` : ''}`)
+  const same = Map.groupBy(rates.filter((r) => r.steps), (r) => JSON.stringify([r.steps, r.currency]))
+  const stepped = [...same.values()].map((list) => {
+    const [{ steps, currency }] = list
+    return `${steps.map((s, i) => `${money(s.amount, currency)} за ${short(s.views)}${i ? '' : ' просмотров'}`).join(', ')}, один раз за ролик в ${list.map((r) => platformName(r.platform)).join(' и ')}`
+  })
+  return [...plain, ...stepped].join(', ')
+}
 /** Условия обычным текстом, как их объяснил бы человек. */
 function terms(rules) {
-  const out = [rules.rates.map((r) => `${money(r.amount, r.currency)} за ${number(r.per)} просмотров в ${platformName(r.platform)}${r.from_views ? ` после ${short(r.from_views)}` : ''}`).join(', ')]
-  if (rules.min_views) out.push(`Платят, когда ролик набрал ${number(rules.min_views)}`)
+  const out = [pays(rules.rates)]
+  if (rules.min_views && !rules.rates.every((r) => r.steps)) out.push(`Платят, когда ролик набрал ${number(rules.min_views)}`)
   const need = []
+  const { whole_clip: whole, from, width, insert } = rules.banner ?? {}
   if (rules.min_duration) need.push(`ролик от ${rules.min_duration} секунд`)
-  if (rules.max_age_days) need.push(`не старше ${count(rules.max_age_days, 'дня', 'дней', 'дней')}`)
-  if (rules.banner?.whole_clip) need.push(rules.banner.from ? `баннер всё время, кроме первых ${rules.banner.from} секунд` : 'баннер всё время')
+  if (rules.max_age_days) need.push(`стрим не старше ${count(rules.max_age_days, 'дня', 'дней', 'дней')}`)
+  if (whole) need.push(from ? `баннер всё время, кроме первых ${from} секунд` : 'баннер всё время')
+  if (width) need.push(`баннер от ${Math.round(width * 100)}% ширины`)
+  if (insert) need.push(`видео рекламодателя между ${insert[0]}-й и ${insert[1]}-й секундой, ролик на это время замирает`)
+  if (rules.cover_ads) need.push('реклама на стриме закрыта')
   if (need.length) out.push(`Условия: ${need.join(', ')}`)
+  const words = [rules.must?.text, ...(rules.must?.tags ?? []).map((t) => `#${t}`)].filter(Boolean)
+  if (words.length) out.push(`В подписи сами встанут: ${words.join(', ')}`)
+  if (rules.claim?.days) out.push(`На заявку после выхода ролика есть ${count(rules.claim.days, 'день', 'дня', 'дней')}`)
   if (rules.cap_per_clip) out.push(`Больше ${money(rules.cap_per_clip, rules.rates[0].currency)} за ролик не дадут`)
   if (rules.fee) out.push(`Комиссия ${Math.round(rules.fee * 100)}%`)
   if (rules.channels?.length) out.push(`Только для: ${rules.channels.map((id) => channels.value.find((c) => c.id === id)?.name ?? id.split(':')[1]).join(', ')}`)
@@ -42,7 +61,7 @@ function terms(rules) {
 }
 function start(preset) {
   draft.value = preset
-    ? { name: preset.name, category: preset.category, rules: structuredClone(JSON.parse(JSON.stringify(preset.rules))), note: preset.note, checked_at: preset.checked_at, label: 'Реклама', link: '' }
+    ? { ...JSON.parse(JSON.stringify({ name: preset.name, category: preset.category, rules: preset.rules, note: preset.note, checked_at: preset.checked_at, channel: preset.channel })), label: 'Реклама', link: '' }
     : { name: '', category: 'market', rules: { rates: [{ platform: 'youtube', amount: 500, per: 100000, currency: 'RUB' }], banner: { whole_clip: true, from: 3 } }, label: 'Реклама', link: '', note: '' }
   editing.value = 'new'
 }
@@ -52,6 +71,7 @@ async function save(data) {
   if (!made) return
   editing.value = null
   load()
+  if (data.channel) people() // вместе с конкурсом на радаре появился его стример
 }
 async function toggle(c) {
   if (await attempt(() => api.patch(`/campaigns/${c.id}`, { active: c.active ? 0 : 1 }))) load()
@@ -61,7 +81,9 @@ async function upload(c, event) {
   if (!file) return
   const form = new FormData()
   form.append('image', file)
-  if (await attempt(() => api.post(`/campaigns/${c.id}/banner`, form), 'Баннер поставил, ролики пересоберутся')) { stamp.value = Date.now(); load() }
+  sending.value = c.id
+  if (await attempt(() => api.post(`/campaigns/${c.id}/banner`, form), 'Баннер поставил, ролики пересоберутся')) { stamp.value = Date.now(); await load() }
+  sending.value = null
   event.target.value = ''
 }
 </script>
@@ -93,9 +115,11 @@ async function upload(c, event) {
           <CampaignForm v-if="editing === c.id" :start="c" :channels="channels" @save="save" @cancel="editing = null" />
           <template v-else>
             <div class="pic">
-              <img v-if="c.banner_path" :src="media.banner(c.id, stamp)" :alt="`Баннер ${c.name}`" />
-              <p v-else class="small soft">Картинки нет</p>
-              <label class="btn slim">{{ c.banner_path ? 'Заменить' : 'Загрузить картинку' }}<input type="file" accept="image/png,image/jpeg,image/webp" class="sr" @change="upload(c, $event)" /></label>
+              <video v-if="c.banner_seconds" :src="media.ad(c.id, stamp)" :poster="media.banner(c.id, stamp)" controls loop playsinline preload="none" :aria-label="`Видеобаннер ${c.name}`" />
+              <img v-else-if="c.banner_path" :src="media.banner(c.id, stamp)" :alt="`Баннер ${c.name}`" />
+              <p v-else class="small soft">{{ c.rules.banner?.insert ? 'Нужно видео рекламодателя, лучше со звуком' : c.rules.banner?.whole_clip ? 'Баннера пока нет' : 'Баннер здесь не обязателен' }}</p>
+              <p v-if="sending === c.id" role="status">Принимаю файл…</p>
+              <label v-else class="btn slim">{{ c.banner_path ? 'Заменить' : 'Загрузить баннер' }}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm,.mov" class="sr" @change="upload(c, $event)" /></label>
             </div>
             <div class="stack">
               <h2>{{ c.name }}</h2>
@@ -112,7 +136,7 @@ async function upload(c, event) {
 
       <section class="presets">
         <h2>Готовые условия</h2>
-        <p class="soft">Заполнены по открытым источникам. Ставки меняются: перед стартом сверь с менеджером.</p>
+        <p class="soft">Заполнены по открытым источникам. Ставки меняются: перед стартом сверь их по ссылке. Возьмёшь конкурс, и сайт начнёт следить за эфирами этого стримера.</p>
         <ul>
           <li v-for="p in conf.presets" :key="p.key">
             <div><h3>{{ p.name }}</h3><p>{{ terms(p.rules)[0] }}</p><p class="small soft">{{ p.note }} <a :href="p.source" target="_blank" rel="noopener">Источник</a>, {{ p.checked_at.split('-').reverse().join('.') }}</p></div>
@@ -137,6 +161,7 @@ async function upload(c, event) {
 .off .pic img, .off h2 { opacity: 0.5; }
 .pic { display: grid; gap: 10px; justify-items: start; align-content: start; }
 .pic img { width: 100%; }
+.pic video { max-width: 100%; max-height: 300px; background: #0b1213; }
 .pic .btn { cursor: pointer; }
 .pic .btn:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
 .stack > * + * { margin-top: 8px; }

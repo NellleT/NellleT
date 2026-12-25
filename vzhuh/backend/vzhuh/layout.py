@@ -84,13 +84,16 @@ def place_banner(
     cam: Rect | None = None,
     frame: float = 16 / 9,
     focus: float = 0.5,
-    width: float = 0.8,
+    least: float = 0,
 ) -> dict:
-    """Лучшее место для баннера: не на лице, не под кнопками и не поверх субтитров."""
-    w = WIDTH * width
+    """Лучшее место для баннера: не на лице, не под кнопками и не поверх субтитров.
+
+    least - какую долю ширины требует рекламодатель.
+    """
+    w = WIDTH * max(0.8, min(least + 0.02, 1) if least else 0)
     h = w / aspect
     limit = HEIGHT * 0.16
-    if h > limit:
+    if h > limit and w * limit / h >= WIDTH * least:
         w, h = w * limit / h, limit
     blocked = [r for p in platforms for r in PLATFORMS[p].blocked()]
     who = face(kind, cam, frame, focus)
@@ -112,6 +115,14 @@ def place_banner(
 
     y = min(enumerate(ys), key=cost)[1]
     return {"x": round(x / WIDTH, 4), "y": round(y / HEIGHT, 4), "w": round(w / WIDTH, 4), "h": round(h / HEIGHT, 4)}
+
+
+def place_insert(aspect: float) -> dict:
+    """Вставка играет поверх замершего кадра, поэтому стоит крупно и посередине."""
+    w, h = 0.9, 0.9 * WIDTH / aspect / HEIGHT
+    if h > 0.62:
+        w, h = min(w * 0.62 / h, 0.9), 0.62
+    return {"x": round((1 - w) / 2, 4), "y": round(max(0.46 - h / 2, 0.08), 4), "w": round(w, 4), "h": round(h, 4)}
 
 
 def subtitles_box(kind: str, frame: float = 16 / 9) -> Rect:

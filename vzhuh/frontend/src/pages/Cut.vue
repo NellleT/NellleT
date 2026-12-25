@@ -1,14 +1,14 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import CamBox from '../components/CamBox.vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Blade from '../components/Blade.vue'
 import Checks from '../components/Checks.vue'
+import FrameBox from '../components/FrameBox.vue'
 import Icon from '../components/Icon.vue'
 import Preview from '../components/Preview.vue'
 import Ruler from '../components/Ruler.vue'
 import { api, media, page } from '../api.js'
 import { clock, count, dayName, parseClock, timeIn } from '../format.js'
-import { covered, groupWords } from '../layout.js'
+import { covered, groupWords, insertWindow } from '../layout.js'
 import { attempt, platformName, poll, store, toast } from '../store.js'
 
 const id = Number(store.route.id)
@@ -23,6 +23,8 @@ const final = ref(false)
 const time = ref(0)
 const preview = ref(null)
 const saved = ref('')
+const picked = ref(null)
+const frame = ref(null)
 
 const version = computed(() => moment.value.versions[platform.value])
 const post = computed(() => moment.value.posts.find((p) => p.platform === platform.value))
@@ -101,6 +103,20 @@ function typed(side, event) {
   flush()
 }
 
+/* ---------- чужая реклама на стриме ---------- */
+const covers = computed(() => moment.value.edit.cover ?? [])
+const cover = (list, wait = 0) => change({ edit: { cover: list } }, wait)
+function addCover() {
+  picked.value = covers.value.length
+  cover([...covers.value, { x: 0.3, y: 0.05 + 0.2 * (covers.value.length % 4), w: 0.4, h: 0.15 }])
+  nextTick(() => frame.value?.focus(picked.value)) // дальше пятно сразу двигают стрелками
+}
+function dropCover(i) {
+  const left = covers.value.filter((_, k) => k !== i)
+  picked.value = null
+  cover(left.length ? left : null) // пятен не осталось - это ещё не ответ, что рекламы нет
+}
+
 /* ---------- субтитры ---------- */
 const lines = computed(() => groupWords((moment.value.edit.words ?? []).filter((w) => w.t >= moment.value.start - 0.1 && w.t < moment.value.end)))
 function retype(line, event) {
@@ -120,6 +136,21 @@ function moveBanner(spot, done) {
 }
 const setMode = (mode) => change({ edit: { banner: { ...moment.value.edit.banner, modes: { ...moment.value.edit.banner.modes, [platform.value]: mode } } } }, 0)
 const autoPlace = () => change({ edit: { banner: { ...moment.value.edit.banner, moved: false } } }, 0)
+/** Вставка в середине: когда ролик замрёт и что про это время говорит кампания. */
+const insert = computed(() => {
+  const window = offers.value.find((c) => c.id === moment.value.campaign_id)?.rules.banner?.insert
+  const spot = moment.value.edit.banner
+  if (!window || spot?.modes?.[platform.value] !== 'insert') return null
+  const long = moment.value.end - moment.value.start
+  const [first, last] = insertWindow(window, long)
+  return { first: Math.max(first, 0.5), last: Math.min(Math.max(last, 0.5), long - 0.5), at: spot.at }
+})
+function setInsert(at, wait) {
+  change({ edit: { banner: { ...moment.value.edit.banner, at, at_set: true } } }, wait)
+  preview.value?.seek(at)
+}
+const autoInsert = () => change({ edit: { banner: { ...moment.value.edit.banner, at_set: false } } }, 0)
+const second = (t) => `${t.toFixed(1).replace('.0', '').replace('.', ',')} с`
 
 /* ---------- сборка и выпуск ---------- */
 async function build() {
@@ -192,14 +223,22 @@ const shapes = {
             <span>{{ name }}</span>
           </label>
         </div>
-        <div v-if="moment.frame && (moment.edit.cam || moment.edit.layout !== 'blur')" class="cam">
-          <template v-if="moment.edit.cam">
-            <CamBox :moment-id="id" :cam="moment.edit.cam" @change="change({ edit: { cam: $event } }, null)" @done="flush" />
-            <p class="small soft">Обведи вебку. Рамка запомнится для всех роликов с этим стримером.
-              <button class="link" @click="change({ edit: { cam: null } }, 0)">Вебки нет</button></p>
-          </template>
-        </div>
-        <p v-if="moment.frame && !moment.edit.cam"><button class="btn" @click="change({ edit: { cam: { x: 0.02, y: 0.62, w: 0.25, h: 0.34 } } }, 0)">Отметить вебку</button></p>
+        <template v-if="moment.frame">
+          <FrameBox v-if="moment.edit.cam || covers.length" ref="frame" v-model:picked="picked" :moment-id="id" :cam="moment.edit.cam" :cover="covers"
+                    @cam="change({ edit: { cam: $event } }, null)" @cover="cover($event, null)" @drop="dropCover" @done="flush" />
+          <div class="marks">
+            <p v-if="moment.edit.cam">Жёлтой рамкой обведена вебка.</p><p v-else>Вебка не отмечена, поэтому сверху её не поставить.</p>
+            <button v-if="moment.edit.cam" class="btn slim" @click="change({ edit: { cam: null } }, 0)">Вебки нет</button>
+            <button v-else class="btn slim" @click="change({ edit: { cam: { x: 0.02, y: 0.62, w: 0.25, h: 0.34 } } }, 0)">Отметить вебку</button>
+          </div>
+          <div class="marks">
+            <p>{{ covers.length ? 'Размытые места закроют рекламу, которая висит у стримера на экране.' : moment.edit.cover ? 'Чужой рекламы на экране нет.' : 'Висит ли у стримера на экране реклама? За казино ролик могут снять.' }}</p>
+            <button class="btn slim" :disabled="covers.length > 5" @click="addCover">{{ covers.length ? 'Закрыть ещё место' : 'Закрыть рекламу' }}</button>
+            <button v-if="covers.length" class="btn plain slim" @click="dropCover(picked ?? covers.length - 1)">{{ covers.length < 2 ? 'Убрать пятно' : picked == null ? 'Убрать последнее' : 'Убрать выбранное' }}</button>
+            <button v-else-if="!moment.edit.cover" class="btn plain slim" @click="cover([])">Рекламы нет</button>
+          </div>
+          <p class="small soft">Рамки запомнятся для всех роликов с этим стримером.</p>
+        </template>
         <label v-if="moment.edit.layout !== 'blur'" class="field range"><span>Куда смотрит игровая часть</span>
           <input type="range" min="0" max="1" step="0.01" :value="moment.edit.focus ?? 0.5" @input="change({ edit: { focus: Number($event.target.value) } })" /></label>
       </section>
@@ -234,7 +273,14 @@ const shapes = {
             <option value="">Без рекламы</option>
             <option v-for="c in offers" :key="c.id" :value="c.id">{{ c.name }}</option>
           </select></label>
-        <template v-if="moment.edit.banner">
+        <template v-if="moment.edit.banner && insert">
+          <label class="field range"><span>Ролик замрёт и покажет рекламу на {{ second(insert.at) }}</span>
+            <input type="range" :min="insert.first" :max="insert.last" step="0.1" :value="insert.at" :aria-valuetext="second(insert.at)" @input="setInsert(Number($event.target.value), 500)" /></label>
+          <p class="small soft">Кампания разрешает место между {{ second(insert.first) }} и {{ second(insert.last) }}. Сайт ставит вставку перед развязкой: оттуда уходят реже.
+            <button v-if="moment.edit.banner.at_set" class="link" @click="autoInsert">Вернуть, как было</button>
+            <button v-if="moment.edit.banner.moved" class="link" @click="autoPlace">Поставить по центру</button></p>
+        </template>
+        <template v-else-if="moment.edit.banner">
           <fieldset class="stack"><legend class="label">Как показывать в {{ platformName(platform) }}</legend>
             <label class="check"><input type="radio" name="mode" :checked="!card" @change="setMode('overlay')" /> Весь ролик, после крючка</label>
             <label class="check"><input type="radio" name="mode" :checked="card" @change="setMode('card')" /> Заставкой: первые и последние 5 секунд</label>
@@ -293,7 +339,8 @@ const shapes = {
 .phone { fill: var(--line); }
 .part { fill: var(--series); }
 .part.second { fill: var(--ink); }
-.cam { display: grid; gap: 8px; }
+.marks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; max-width: 620px; }
+.marks p { flex: 1 1 260px; }
 .range { max-width: 420px; }
 .link { border: 0; background: none; padding: 6px 2px; text-decoration: underline; text-underline-offset: 0.18em; }
 summary { cursor: pointer; min-height: 36px; font-weight: 500; }

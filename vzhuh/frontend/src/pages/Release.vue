@@ -19,6 +19,14 @@ const city = computed(() => ({ 'Europe/Moscow': 'московское' })[zone.v
 const drafts = computed(() => posts.value.filter((p) => p.status === 'draft'))
 const failed = computed(() => posts.value.filter((p) => p.status === 'failed'))
 const live = computed(() => posts.value.filter((p) => p.status === 'live').toSorted((a, b) => b.at - a.at))
+/** Порог набран, заявка не подана: эти деньги сами не придут. Ближний срок сверху. */
+const unclaimed = computed(() => live.value.filter((p) => p.claim?.due).toSorted((a, b) => (a.claim.by ?? Infinity) - (b.claim.by ?? Infinity)))
+function until(by) {
+  const days = Math.ceil((by - Date.now() / 1000) / 86400)
+  if (days < 1) return 'срок вышел, но спросить стоит'
+  return `до ${date(by)}, ${days === 1 ? 'последний день' : `ещё ${count(days, 'день', 'дня', 'дней')}`}`
+}
+const hot = (p) => p.claim.by && p.claim.by - Date.now() / 1000 < 3 * 86400
 const days = computed(() => {
   const out = new Map()
   for (const p of posts.value.filter((x) => ['planned', 'sending'].includes(x.status))) {
@@ -57,6 +65,7 @@ const local = (ts) => new Date(ts * 1000).toLocaleString('sv-SE').slice(0, 16).r
 const earned = (p) => {
   const pay = p.payout
   if (!pay || pay.state === 'none') return 'без оплаты'
+  if (pay.state === 'late') return 'не успел к сроку'
   if (pay.state === 'below') return `ещё ${number(pay.left)} до порога`
   return money(pay.amount, pay.currency) + (pay.state === 'capped' ? ', потолок' : '')
 }
@@ -75,6 +84,25 @@ watch(() => store.tick, load)
             <img v-if="p.frame" :src="media.frame(p.moment_id)" alt="" loading="lazy" /><span v-else class="blank" />
             <div class="what"><p class="name"><a :href="`#cut-${p.moment_id}`">{{ p.title }}</a></p><p class="small soft">{{ platformName(p.platform) }}, {{ p.channel }}</p><p class="bad">{{ p.error }}</p></div>
             <div class="do"><button class="btn slim" @click="now(p)"><Icon name="again" :size="18" /> Ещё раз</button><button class="btn plain slim" @click="drop(p)">Убрать</button></div>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="unclaimed.length" class="part">
+        <h2>Подай заявку: {{ unclaimed.length }}</h2>
+        <p class="soft">Эти ролики набрали своё, но без заявки за них не заплатят.</p>
+        <ul>
+          <li v-for="p in unclaimed" :key="p.id" class="item claim">
+            <p class="num sum">{{ money(p.payout.amount, p.payout.currency) }}</p>
+            <div class="what">
+              <p class="name"><a v-if="p.url" :href="p.url" target="_blank" rel="noopener">{{ p.title }}</a><template v-else>{{ p.title }}</template></p>
+              <p class="small soft">{{ platformName(p.platform) }}, {{ count(p.views, 'просмотр', 'просмотра', 'просмотров') }}, {{ p.campaign }}</p>
+              <p v-if="p.claim.by" class="small" :class="{ bad: hot(p) }">Подать {{ until(p.claim.by) }}</p>
+            </div>
+            <div class="do">
+              <a v-if="p.claim.url" class="btn slim" :href="p.claim.url" target="_blank" rel="noopener">Открыть форму</a>
+              <button class="btn plain slim" @click="edit(p, { claimed: true }, 'Записал: заявка подана')"><Icon name="check" :size="18" /> Подал</button>
+            </div>
           </li>
         </ul>
       </section>
@@ -146,7 +174,7 @@ watch(() => store.tick, load)
               <td><a v-if="p.url" :href="p.url" target="_blank" rel="noopener">{{ p.title }}</a><template v-else>{{ p.title }}</template><br /><span class="small soft">{{ platformName(p.platform) }}, {{ p.channel }}</span></td>
               <td class="wide small tab">{{ date(p.at) }}</td>
               <td><input class="views tab" type="number" min="0" inputmode="numeric" :value="p.views" :aria-label="`Просмотры: ${p.title}`" @change="edit(p, { views: Number($event.target.value) || 0 })" /></td>
-              <td class="right tab" :class="{ soft: p.payout?.state === 'below' }">{{ earned(p) }}</td>
+              <td class="right tab" :class="{ soft: ['below', 'late'].includes(p.payout?.state) }">{{ earned(p) }}<template v-if="p.claim?.done"><br /><span class="small soft">заявка подана</span></template></td>
             </tr>
           </tbody>
         </table>
@@ -165,6 +193,8 @@ watch(() => store.tick, load)
 .item { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 8px 20px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .timed { grid-template-columns: 78px 112px minmax(0, 1fr) auto; }
 .item img, .blank { width: 112px; aspect-ratio: 16 / 9; object-fit: cover; background: var(--line); }
+.claim { grid-template-columns: 112px minmax(0, 1fr) auto; }
+.sum { font-size: 1.6rem; white-space: nowrap; }
 .time .num { font-size: 1.9rem; display: block; }
 .time .small { display: block; margin-top: 4px; }
 .what { display: grid; gap: 4px; justify-items: start; }

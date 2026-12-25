@@ -11,6 +11,7 @@ from .policy import WIDTH
 
 FONT = Path(__file__).parent / "assets" / "fonts" / "DelaGothicOne.ttf"
 MAX_BYTES = 8 * 1024 * 1024
+BAR = 34  # высота полоски с пометкой о рекламе
 FORMATS = {"PNG", "JPEG", "WEBP"}
 Image.MAX_IMAGE_PIXELS = 40_000_000
 
@@ -33,6 +34,15 @@ def drawable(text: str) -> str:
         if c.isspace() or (ord(c) > 31 and bytes(face.getmask(c)) not in (blank, b""))
     )
     return " ".join(clean.split())
+
+
+def is_picture(path: Path) -> bool:
+    """Неподвижная картинка: остальное пробуем открыть как видео."""
+    try:
+        with Image.open(path) as img:
+            return img.format in FORMATS and getattr(img, "n_frames", 1) == 1
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        return False
 
 
 def accept_banner(data_path: Path, out: Path) -> tuple[int, int]:
@@ -60,17 +70,25 @@ def banner(path: Path, width: int, label: str, out: Path) -> tuple[int, int]:
         img = src.convert("RGBA")
     img = img.resize((width, max(round(img.height * width / img.width), 1)), Image.LANCZOS)
     if label:
-        face = font(20)
-        bar = 34
-        full = Image.new("RGBA", (width, img.height + bar), (16, 20, 24, 0))
+        full = Image.new("RGBA", (width, img.height + BAR), (16, 20, 24, 0))
         full.paste(img, (0, 0))
-        draw = ImageDraw.Draw(full)
-        text = _ellipsis(label, face, width - 24)
-        draw.rectangle((0, img.height, width, img.height + bar), fill=(16, 20, 24, 215))
-        draw.text((12, img.height + bar / 2), text, font=face, fill=(255, 255, 255, 235), anchor="lm")
+        full.paste(_strip(label, width), (0, img.height))
         img = full
     img.save(out, "PNG")
     return img.size
+
+
+def strip(label: str, width: int, out: Path) -> None:
+    """Одна пометка, без баннера: для видео она кладётся отдельным слоем."""
+    _strip(label, width).save(out, "PNG")
+
+
+def _strip(label: str, width: int) -> Image.Image:
+    face = font(20)
+    img = Image.new("RGBA", (width, BAR), (16, 20, 24, 215))
+    text = _ellipsis(label, face, width - 24)
+    ImageDraw.Draw(img).text((12, BAR / 2), text, font=face, fill=(255, 255, 255, 235), anchor="lm")
+    return img
 
 
 def hook(text: str, width: int, out: Path, *, max_lines: int = 3) -> tuple[int, int]:

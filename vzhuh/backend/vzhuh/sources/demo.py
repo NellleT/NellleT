@@ -29,6 +29,8 @@ from . import SourceError, StreamInfo
 FPS = 20
 SIZE = (640, 360)
 CAM = {"x": 14 / 640, "y": 230 / 360, "w": 156 / 640, "h": 116 / 360}
+#: Плашка выдуманного казино поверх игры: такую стримеры и просят закрывать в нарезках.
+AD = {"x": 200 / 640, "y": 14 / 360, "w": 200 / 640, "h": 50 / 360}
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class Show:
     hours: float
     look: dict
     events: tuple[Event, ...] = field(default=())
+    ad: str = ""
 
     @property
     def duration(self) -> float:
@@ -204,6 +207,7 @@ SHOWS = {
                 "Туннели сошлись миллиметр в миллиметр я сейчас заплачу честно",
             ),
         ),
+        ad="КАЗИНО ТРИ ЛОПАТЫ",
     ),
 }
 
@@ -415,6 +419,8 @@ def frame(show: Show, t: float) -> Image.Image:
         game = game.transform(SIZE, Image.AFFINE, (1, 0, dx, 0, 1, dy))
     if event and event.kind != "scare" and 0 <= since < 4:
         _shout(game, {"fail": "УПАЛ", "win": "РЕКОРД"}[event.kind], since)
+    if show.ad:
+        _ad(game, show.ad, t)
     game.paste(_cam(show, t, event, since), (12, 228))
     ImageDraw.Draw(game).rectangle((11, 227, 172, 348), outline="#f4f1ea", width=2)
     return game
@@ -555,6 +561,15 @@ def _shout(img: Image.Image, text: str, since: float) -> None:
     d.text((384, 92), text, font=_big(size), fill="#ffffff", stroke_width=6, stroke_fill="#1c2226", anchor="mm")
 
 
+def _ad(img: Image.Image, text: str, t: float) -> None:
+    x, y, w, h = (round(AD[k] * side) for k, side in zip("xywh", (*SIZE, *SIZE), strict=True))
+    d = ImageDraw.Draw(img)
+    lit = int(t * 2) % 2
+    d.rectangle((x, y, x + w, y + h), fill="#7a1330", outline="#ffd34d" if lit else "#f4f1ea", width=3)
+    d.text((x + w / 2, y + 18), text, font=_big(12), fill="#ffd34d", anchor="mm")
+    d.text((x + w / 2, y + 37), "бонус новичкам (выдумано)", font=_small(), fill="#f4f1ea", anchor="mm")
+
+
 def _cam(show: Show, t: float, event: Event | None, since: float) -> Image.Image:
     look = show.look
     img = Image.new("RGB", (160, 120), look["wall"])
@@ -639,12 +654,15 @@ def _sound(show: Show, start: float, end: float, out: Path, rate: int = 24_000) 
             shout += on * scream * (0.6 + 0.4 * np.sin(since * 38)) * 0.42
             shout += (on & (since < 0.5)) * rng.normal(0, 0.35, n) * np.exp(-6 * np.clip(since, 0, 9))
             talk = np.where(on, 0, talk)
-    data = np.clip(music + talk + shout, -0.95, 0.95)
+    _write_wav(out, music + talk + shout, rate)
+
+
+def _write_wav(out: Path, data: np.ndarray, rate: int) -> None:
     with wave.open(str(out), "wb") as fh:
         fh.setnchannels(1)
         fh.setsampwidth(2)
         fh.setframerate(rate)
-        fh.writeframes((data * 32767).astype("<i2").tobytes())
+        fh.writeframes((np.clip(data, -0.95, 0.95) * 32767).astype("<i2").tobytes())
 
 
 # ---------- баннер ----------
@@ -663,3 +681,45 @@ def draw_banner(out: Path) -> None:
     d.text((374, 168), "привезёт игру за минуту (демо)", font=_big(30), fill="#14211f")
     out.parent.mkdir(parents=True, exist_ok=True)
     img.save(out)
+
+
+def draw_insert(out: Path, ffmpeg: str = "ffmpeg", seconds: float = 6, fps: int = 20) -> None:
+    """Видео того же магазина со звуком: играет, пока ролик стоит на паузе."""
+    side, rate = 720, 24_000
+    n = int(seconds * rate)
+    t = np.arange(n) / rate
+    notes = np.array([392, 494, 587, 784, 587, 494, 440, 392])
+    tune = np.sign(np.sin(2 * np.pi * notes[(t * 4).astype(int) % len(notes)] * t)) * np.exp(-4 * (t * 4 % 1)) * 0.22
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "tune.wav"
+        _write_wav(wav, tune, rate)
+        size = ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{side}x{side}", "-r", str(fps), "-i", "pipe:0"]
+        code = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", *media.BT709]
+        look = ["-vf", f"scale={media.TO_709}"]
+        cmd = [ffmpeg, "-v", "error", "-nostdin", "-y", *size, "-i", str(wav), *look, *code, "-c:a", "aac", "-shortest"]
+        frames = b"".join(_insert_frame(i / fps, seconds, side).tobytes() for i in range(int(seconds * fps)))
+        done = subprocess.run([*cmd, str(out)], input=frames, capture_output=True)
+    if done.returncode:
+        raise media.MediaError(f"Демо-вставка не собралась: {done.stderr.decode(errors='replace')[-300:]}")
+
+
+def _insert_frame(t: float, seconds: float, side: int) -> Image.Image:
+    img = Image.new("RGB", (side, side), "#ffd200")
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, 500, side, side), fill="#14211f")
+    for i in range(-1, 8):
+        x = i * 120 - (t * 420) % 120
+        d.rectangle((x, 604, x + 64, 616), fill="#ffd200")
+    x = min(-260 + 620 * t, 210) if t < seconds - 1.2 else 210 + 900 * (t - seconds + 1.2)
+    y = 330 + (4 if int(t * 12) % 2 else 0)
+    d.rounded_rectangle((x, y, x + 210, y + 150), 10, fill="#14211f")
+    d.rectangle((x + 210, y + 50, x + 290, y + 150), fill="#14211f")
+    d.rectangle((x + 230, y + 66, x + 276, y + 100), fill="#ffd200")
+    for cx in (x + 56, x + 236):
+        d.ellipse((cx - 34, y + 118, cx + 34, y + 186), fill="#14211f", outline="#ffd200", width=9)
+    d.text((side / 2, 110), "ЛУТОВОЗ", font=_big(108), fill="#14211f", anchor="mm")
+    if t > 1.2:
+        d.text((side / 2, 216), "уже привёз твою игру", font=_big(38), fill="#14211f", anchor="mm")
+    d.text((side / 2, 680), "магазин выдуман для демо", font=_big(24), fill="#ffd200", anchor="mm")
+    return img

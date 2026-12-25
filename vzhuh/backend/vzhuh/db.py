@@ -65,6 +65,12 @@ CREATE INDEX IF NOT EXISTS posts_at ON posts(status, at);
 CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status, id);
 """
 
+#: Столбцы, которых не было в первых версиях: в старую базу они добавляются при запуске.
+LATER = {
+    "campaigns": {"banner_video": "TEXT", "banner_seconds": "REAL NOT NULL DEFAULT 0"},
+    "posts": {"claimed": "INTEGER NOT NULL DEFAULT 0"},
+}
+
 #: Поля, которые лежат в базе как JSON.
 JSON_FIELDS = {"analysis", "rules", "reasons", "edit", "payload", "value", "look"}
 
@@ -81,6 +87,11 @@ class Database:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
         self.connection.executescript(SCHEMA)
+        for table, columns in LATER.items():
+            known = {row["name"] for row in self.connection.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in known:
+                    self.run(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
     @property
     def connection(self) -> sqlite3.Connection:

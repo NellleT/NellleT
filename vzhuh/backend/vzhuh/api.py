@@ -79,6 +79,7 @@ class PostPatch(BaseModel):
     at: int | None = None
     route: str | None = None
     live: bool | None = None
+    claimed: bool | None = None
 
 
 def create_app(config: Config) -> FastAPI:
@@ -233,11 +234,7 @@ def create_app(config: Config) -> FastAPI:
 
     @app.post("/api/channels")
     def add_channel(body: ChannelNew) -> dict:
-        if body.platform not in ("twitch", "youtube", "kick"):
-            raise ServiceError("Такую площадку пока не умею")
-        root = {"twitch": "https://www.twitch.tv/", "youtube": "https://www.youtube.com/@", "kick": "https://kick.com/"}
-        key = service.save_channel(body.platform, body.login, body.login, root[body.platform] + body.login, watch=1)
-        return service.channel(key)
+        return service.channel(service.watch(body.platform, body.login))
 
     @app.patch("/api/channels/{channel_id}")
     def edit_channel(channel_id: str, patch: ChannelPatch) -> dict:
@@ -401,6 +398,11 @@ def create_app(config: Config) -> FastAPI:
     @app.get("/media/banner/{campaign_id}")
     def banner_image(campaign_id: int) -> FileResponse:
         return stored(service._need("campaigns", campaign_id, "Кампания")["banner_path"], "image/png")
+
+    @app.get("/media/banner/{campaign_id}/video")
+    def banner_video(campaign_id: int) -> FileResponse:
+        movie = service._need("campaigns", campaign_id, "Кампания")["banner_video"]
+        return stored(movie and str(Path(movie).with_suffix(".webm")), "video/webm")
 
     # ---------- аккаунты площадок ----------
 
